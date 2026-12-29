@@ -8,7 +8,7 @@ case "${1:-}" in
     shift
     lib="$(pkg-config --variable=libdir libmysofa)"
     ( cd "$repo" && clang++ -std=c++20 -O3 -ffast-math -march=native -Iinclude $(pkg-config --cflags libmysofa) \
-        "$here/probe.cpp" src/io/sofa_loader.cpp src/core/{nuols_engine,fdl,dfe_compensator}.cpp src/eq/*.cpp \
+        "$here/probe.cpp" src/io/sofa_loader.cpp src/core/{nuols_engine,fdl,dfe_compensator,output_limiter}.cpp src/eq/*.cpp \
         $(pkg-config --libs libmysofa) -Wl,-rpath,"$lib" -framework Accelerate -o "$out/probe" )
     "$out/probe" "$@" ;;
   cpu)    # 3 runs of 10 s: % of one core for the app and for the main thread (drawing), and memory
