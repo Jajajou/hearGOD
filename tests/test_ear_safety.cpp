@@ -433,6 +433,47 @@ TEST(EarSafetyLoopback, ProcessorMutesOutputWhenLoopbackBlocked)
     EXPECT_GT(energy, 0.1f);
 }
 
+TEST(EarSafetyLoopback, CoreAudioCombinerNameWithoutCommaIsNotFalseBlocked)
+{
+    AudioConfig cfg;
+    cfg.masterGainDb = 0.0f;
+    HearGodAudioProcessor proc(cfg);
+    proc.setEngine(makeTestEngine());
+
+    // JUCE AudioIODeviceCombiner reports only the output device name (no ", " separator).
+    proc.setConfiguredDeviceNames("BlackHole 16ch", "External Headphones");
+    MockAudioIODevice combinedDev("External Headphones", 48000.0, 512, 16, 2);
+    proc.audioDeviceAboutToStart(&combinedDev);
+    EXPECT_FALSE(proc.isLoopbackBlocked());
+
+    std::array<std::array<float, 512>, 16> inBufs{};
+    std::array<const float*, 16> inPtrs{};
+    for (int c = 0; c < 16; ++c) {
+        inBufs[c].fill(0.4f);
+        inPtrs[c] = inBufs[c].data();
+    }
+    std::array<float, 512> outL{}, outR{};
+    float* outPtrs[2] = { outL.data(), outR.data() };
+
+    proc.audioDeviceIOCallbackWithContext(
+        inPtrs.data(), 16, outPtrs, 2, 512, juce::AudioIODeviceCallbackContext{});
+    float energy = 0.0f;
+    for (int f = 0; f < 512; ++f) energy += outL[f] * outL[f];
+    EXPECT_GT(energy, 0.1f);
+
+    // Matching configured input/output must still block and mute.
+    proc.setConfiguredDeviceNames("BlackHole 16ch", "BlackHole 16ch");
+    MockAudioIODevice sameDev("BlackHole 16ch", 48000.0, 512, 16, 2);
+    proc.audioDeviceAboutToStart(&sameDev);
+    EXPECT_TRUE(proc.isLoopbackBlocked());
+
+    outL.fill(0.5f);
+    proc.audioDeviceIOCallbackWithContext(
+        inPtrs.data(), 16, outPtrs, 2, 512, juce::AudioIODeviceCallbackContext{});
+    for (int f = 0; f < 512; ++f)
+        EXPECT_FLOAT_EQ(outL[f], 0.0f);
+}
+
 // ---------------------------------------------------------------------------
 // 5. Sample rate change handling
 // ---------------------------------------------------------------------------
