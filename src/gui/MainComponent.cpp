@@ -44,7 +44,9 @@ void MainComponent::timerCallback()
     processor_.pruneRetired();
     const auto& m = processor_.metrics();
 
-    const int xruns = m.xrunCount.load(std::memory_order_relaxed);
+    xrunTracker_.updateDeviceXruns(deviceManager_.getXRunCount());
+    const int procXruns = m.xrunCount.load(std::memory_order_relaxed);
+    const int xruns = xrunTracker_.totalXruns(procXruns);
     if (xruns > lastXruns_) {
         logPanel_.log("Xrun detected (total: " + juce::String(xruns) + ")",
                       LogPanel::Level::Warn);
@@ -108,6 +110,28 @@ void MainComponent::timerCallback()
             headTrackBtn_.setButtonText(htText);
             lastHeadTrackText_ = htText;
         }
+    }
+}
+
+void MainComponent::resetXruns()
+{
+    xrunTracker_.updateDeviceXruns(deviceManager_.getXRunCount());
+    xrunTracker_.reset();
+    processor_.resetXruns();
+    lastXruns_ = 0;
+    lastDisplayedXruns_ = 0;
+    xrunLabel_.setText("Xruns: 0", juce::dontSendNotification);
+    xrunLabel_.setColour(juce::Label::textColourId, juce::Colour(kGreen));
+    logPanel_.log("Xrun counter reset");
+}
+
+void MainComponent::mouseUp(const juce::MouseEvent& event)
+{
+    if (event.eventComponent == &xrunLabel_
+        && event.mouseWasClicked()
+        && !event.mods.isPopupMenu())
+    {
+        resetXruns();
     }
 }
 

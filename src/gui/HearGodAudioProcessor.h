@@ -90,7 +90,7 @@ public:
         }
     };
     const Metrics& metrics() const { return metrics_; }
-    void resetXruns() { metrics_.xrunCount.store(0); }
+    void resetXruns() noexcept { metrics_.xrunCount.store(0, std::memory_order_relaxed); }
 
     // juce::AudioIODeviceCallback
     void audioDeviceAboutToStart(juce::AudioIODevice* device) override;

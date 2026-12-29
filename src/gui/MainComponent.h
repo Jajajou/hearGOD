@@ -14,6 +14,7 @@
 #include "hearGOD/head_tracker.h"
 #include "hearGOD/tracking_controller.h"
 #include "hearGOD/channel_layout.h"
+#include "hearGOD/xrun_tracker.h"
 #include "hearGOD/types.h"
 #include <atomic>
 #include <cstdint>
@@ -93,6 +94,7 @@ private:
     std::unique_ptr<TrackingController> trackingCtl_;
     juce::TextButton                    headTrackBtn_;
 
+    XrunTracker   xrunTracker_;
     int           lastXruns_           = 0;
     int           lastDisplayedXruns_  = -1;
     double        lastDisplayedSr_     = -1.0;
@@ -113,6 +115,8 @@ private:
 
     void timerCallback() override;
     void changeListenerCallback(juce::ChangeBroadcaster*) override;
+    void mouseUp(const juce::MouseEvent& event) override;
+    void resetXruns();
     void setupDeviceManager();
     void setupControls();
     void populateDeviceCombos();
