@@ -1,4 +1,5 @@
 #include "hearGOD/types.h"
+#include "hearGOD/channel_layout.h"
 #include "hearGOD/sofa_loader.h"
 #include "hearGOD/nuols_engine.h"
 #include "hearGOD/biquad_chain.h"
@@ -99,8 +100,7 @@ static void tuiLoop(const hearGOD::PortAudioBackend& backend,
             << "  Devices: in=" << cfg.inputDevice << "  out=" << cfg.outputDevice << "\n"
             << "  Layout : " << (cfg.stereoEqMode ? "2ch stereo" :
                                  std::to_string(cfg.inputChannels) + "ch " +
-                                 (cfg.inputChannels >= 16 ? "9.1.6 (Atmos)" :
-                                  cfg.inputChannels >= 12 ? "7.1.4 (Atmos)" : "7.1")) << "\n"
+                                 hearGOD::layoutLabel(cfg.inputChannels)) << "\n"
             << "  Gain   : master=" << cfg.masterGainDb << " dB"
             << "  lfe=" << cfg.lfeGainDb << " dB\n"
             << "  Keep-alive: " << (cfg.keepAlive ? "\033[32mon\033[0m" : "\033[2moff\033[0m")
@@ -195,8 +195,10 @@ int main(int argc, char** argv)
         return 0;
     }
 
-    // Probe device SR before constructing engine — engine/loader need it at init time.
+    // Probe device SR and CoreAudio channel layout before constructing engine.
     const int deviceSR = hearGOD::PortAudioBackend::probeDeviceSampleRate(cfg);
+    const std::string inDevName = hearGOD::PortAudioBackend::probeInputDeviceName(cfg);
+    const auto inputLayout = hearGOD::readInputChannelLayout(inDevName);
     std::cout << "[Audio] Device sample rate: " << deviceSR << " Hz\n";
 
     // --- Load SOFA FIRST (binaural mode) so engine partition count fits the IR ---
@@ -215,6 +217,7 @@ int main(int argc, char** argv)
     }
 
     auto engine = std::make_shared<hearGOD::NUOLSEngine>(cfg.bufferFrames, numPartitions, deviceSR);
+    engine->setChannelMap(inputLayout.map);
 
     if (!cfg.stereoEqMode) {
 
@@ -222,18 +225,21 @@ int main(int argc, char** argv)
         engine->setLfeGainDb(cfg.lfeGainDb);
 
         const int numInputChannels = cfg.inputChannels;
+        std::array<bool, hearGOD::MAX_CHANNELS> loadedChannels{};
         int loaded = 0;
-        for (int i = 0; i < numInputChannels && i < hearGOD::MAX_CHANNELS; ++i) {
-            auto ch = static_cast<hearGOD::Channel>(i);
-            if (ch == hearGOD::Channel::LFE) continue;
-            if (ch == hearGOD::Channel::INVALID) continue;
+        for (int slot = 0; slot < numInputChannels && slot < hearGOD::MAX_CHANNELS; ++slot) {
+            const hearGOD::Channel ch = inputLayout.map[slot];
+            if (ch == hearGOD::Channel::LFE || ch == hearGOD::Channel::INVALID) continue;
+            const int chIdx = static_cast<int>(ch);
+            if (loadedChannels[chIdx]) continue;
             auto hrir = sofa.getHRIRForChannel(ch);
             if (!hrir) {
-                std::cerr << "Warning: no HRIR for channel " << i
+                std::cerr << "Warning: no HRIR for slot " << slot
                           << " (" << hearGOD::channelName(ch) << ")\n";
                 continue;
             }
             engine->loadHRIR(ch, hrir->left.data(), hrir->right.data(), hrir->irLength);
+            loadedChannels[chIdx] = true;
             ++loaded;
         }
 
@@ -248,9 +254,9 @@ int main(int argc, char** argv)
             auto allHrirs = sofa.getAllHRIRs();
             dfe.compute(allHrirs, sofa.irLength());
             if (dfe.isReady()) {
-                for (int i = 0; i < numInputChannels && i < hearGOD::MAX_CHANNELS; ++i) {
-                    auto ch = static_cast<hearGOD::Channel>(i);
-                    if (ch == hearGOD::Channel::LFE || ch == hearGOD::Channel::INVALID) continue;
+                for (int chIdx = 0; chIdx < hearGOD::MAX_CHANNELS; ++chIdx) {
+                    if (!loadedChannels[chIdx]) continue;
+                    const auto ch = static_cast<hearGOD::Channel>(chIdx);
                     auto hrir = sofa.getHRIRForChannel(ch);
                     if (!hrir) continue;
                     auto compL = dfe.apply(hrir->left.data(),  hrir->irLength);

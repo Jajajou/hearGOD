@@ -1,4 +1,5 @@
 #include "HRIRPanel.h"
+#include <algorithm>
 #include <cmath>
 
 namespace hearGOD {
@@ -13,28 +14,9 @@ static constexpr uint32_t kGreen   = 0xFF22C55E;
 static constexpr uint32_t kRed     = 0xFFEF4444;
 static constexpr uint32_t kLFE     = 0xFF8B5CF6;
 
-static const std::vector<ChannelMappingRow> kDefault16Rows = {
-    {"L",   "Front Left",         -30.0f,  0.0f},
-    {"R",   "Front Right",        +30.0f,  0.0f},
-    {"C",   "Center",              0.0f,   0.0f},
-    {"LFE", "Low Freq Effects",    0.0f,   0.0f, true},
-    {"Ls",  "Side Left",          -90.0f,  0.0f},
-    {"Rs",  "Side Right",         +90.0f,  0.0f},
-    {"Lss", "Surround Left",     -135.0f,  0.0f},
-    {"Rss", "Surround Right",    +135.0f,  0.0f},
-    {"TFL", "Top Front Left",     -45.0f, 45.0f},
-    {"TFR", "Top Front Right",    +45.0f, 45.0f},
-    {"TBL", "Top Back Left",     -135.0f, 45.0f},
-    {"TBR", "Top Back Right",    +135.0f, 45.0f},
-    {"TSL", "Top Side Left",      -90.0f, 45.0f},
-    {"TSR", "Top Side Right",     +90.0f, 45.0f},
-    {"BL",  "Back Left",         -135.0f,  0.0f},
-    {"BR",  "Back Right",        +135.0f,  0.0f},
-};
-
 HRIRPanel::HRIRPanel()
-    : rows_(kDefault16Rows)
 {
+    setChannelLayout(defaultAtmos916Layout(), MAX_CHANNELS);
     browseBtn_.setButtonText("Browse...");
     browseBtn_.onClick = [this] { openFilePicker(); };
     browseBtn_.setColour(juce::TextButton::buttonColourId,  juce::Colour(kAccent));
@@ -82,6 +64,24 @@ void HRIRPanel::styleLabel(juce::Label& l, juce::Colour c, float sz, bool bold)
     l.setFont(juce::Font(juce::FontOptions{}.withHeight(sz)
                                             .withStyle(bold ? "Bold" : "Regular")));
     l.setJustificationType(juce::Justification::centredLeft);
+}
+
+void HRIRPanel::setChannelLayout(const ChannelMap& map, int activeChannels)
+{
+    rows_.clear();
+    rows_.reserve(MAX_CHANNELS);
+    for (size_t i = 0; i < static_cast<size_t>(MAX_CHANNELS); ++i) {
+        const auto& info = speakerInfo(map[i]);
+        rows_.push_back({
+            info.tag,
+            info.name,
+            info.position.azimuth,
+            info.position.elevation,
+            info.isLFE
+        });
+    }
+    numChannels_ = std::clamp(activeChannels, 1, MAX_CHANNELS);
+    repaint();
 }
 
 void HRIRPanel::setChannelMapping(const std::vector<ChannelMappingRow>& rows)
@@ -184,7 +184,8 @@ void HRIRPanel::paint(juce::Graphics& g)
     const int mapY = sofaDivY + 4;
     g.setColour(juce::Colour(kMuted));
     g.setFont(juce::Font(juce::FontOptions{}.withHeight(9.5f).withStyle("Bold")));
-    g.drawText("CHANNEL MAPPING  -  7.1", 8, mapY, (int)W - 16, 12,
+    g.drawText(juce::String("CHANNEL MAPPING  -  ") + layoutLabel(numChannels_, stereoMode_),
+               8, mapY, (int)W - 16, 12,
                juce::Justification::centredLeft);
 
     // Channel rows
@@ -215,7 +216,7 @@ void HRIRPanel::paint(juce::Graphics& g)
         // Channel name
         if (row.isLFE) {
             g.setColour(juce::Colour(kMuted).withAlpha(alpha));
-            g.drawText("LPF 120Hz", (int)(8 + tagW), (int)rowY,
+            g.drawText("LPF 125Hz", (int)(8 + tagW), (int)rowY,
                        (int)nameW, (int)kRowH, juce::Justification::centredLeft);
         } else {
             g.setColour(juce::Colour(kText).withAlpha(alpha));

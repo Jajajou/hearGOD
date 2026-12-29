@@ -13,6 +13,7 @@
 #include "hearGOD/dfe_compensator.h"
 #include "hearGOD/head_tracker.h"
 #include "hearGOD/tracking_controller.h"
+#include "hearGOD/channel_layout.h"
 #include "hearGOD/types.h"
 #include <atomic>
 #include <cstdint>
@@ -97,6 +98,7 @@ private:
     double        lastDisplayedSr_     = -1.0;
     int           lastDisplayedFrames_ = -1;
     juce::String  lastHeadTrackText_;
+    int           activeInputChannels_ = MAX_CHANNELS;
     juce::String  lastSofaPath_;
     juce::String  lastEqPath_;
     juce::String  lastRawFRPath_;
@@ -115,6 +117,7 @@ private:
     void setupControls();
     void populateDeviceCombos();
     void applyDeviceSelection();
+    void refreshInputChannelLayout();
     void loadSOFA(const juce::File& f);
     void loadEQ(const juce::File& f);
     void addEQProfile(const juce::File& f);

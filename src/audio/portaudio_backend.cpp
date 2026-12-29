@@ -217,6 +217,21 @@ int PortAudioBackend::probeDeviceSampleRate(const AudioConfig& cfg)
     return sr;
 }
 
+std::string PortAudioBackend::probeInputDeviceName(const AudioConfig& cfg)
+{
+    if (!paInit()) return {};
+    PaDeviceIndex inDev = cfg.inputDevice >= 0
+        ? cfg.inputDevice
+        : Pa_GetDefaultInputDevice();
+    std::string name;
+    if (inDev != paNoDevice) {
+        const PaDeviceInfo* info = Pa_GetDeviceInfo(inDev);
+        if (info && info->name) name = info->name;
+    }
+    paTerm();
+    return name;
+}
+
 int PortAudioBackend::paCallback(const void* inputBuffer,
                                   void* outputBuffer,
                                   unsigned long framesPerBuffer,

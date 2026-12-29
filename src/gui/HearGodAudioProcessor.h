@@ -20,6 +20,8 @@ public:
     // Replace engine+EQ atomically (called from message thread, takes effect next callback).
     void setEngine(std::shared_ptr<NUOLSEngine> engine);
     void setEQ(std::shared_ptr<BiquadChain> eq);
+    void setChannelMap(const ChannelMap& map);
+    const ChannelMap& channelMap() const noexcept { return channelMap_; }
 
     // Current config — read by UI for display.
     const AudioConfig& config() const { return config_; }
@@ -46,7 +48,7 @@ public:
     // Metrics updated each callback.
     struct Metrics {
         std::atomic<int>   xrunCount{0};
-        // Per-input-channel peaks (index = Channel enum value, MAX_CHANNELS entries)
+        // Per-input-channel peaks (index = input slot, MAX_CHANNELS entries)
         std::array<std::atomic<float>, MAX_CHANNELS> inputPeak{};
         // Binaural output peaks
         std::atomic<float> binauralPeakL{0.0f};
@@ -70,6 +72,7 @@ public:
 
 private:
     AudioConfig config_;
+    ChannelMap  channelMap_ = defaultAtmos916Layout();
 
     // Shared with UI thread via atomic pointer swap — RT-safe single-producer.
     std::shared_ptr<NUOLSEngine> engine_;

@@ -24,7 +24,22 @@ NUOLSEngine::NUOLSEngine(int partitionSize, int numPartitions, int sampleRate)
         fdls_[i].right = std::make_unique<FDL>(partitionSize_, numPartitions_);
     }
 
+    setChannelMap(defaultAtmos916Layout());
     initLfeLpf();
+}
+
+void NUOLSEngine::setChannelMap(const ChannelMap& map) noexcept
+{
+    for (int i = 0; i < MAX_CHANNELS; ++i)
+        channelMap_[i].store(static_cast<uint8_t>(map[i]), std::memory_order_relaxed);
+}
+
+ChannelMap NUOLSEngine::channelMap() const noexcept
+{
+    ChannelMap out;
+    for (int i = 0; i < MAX_CHANNELS; ++i)
+        out[i] = static_cast<Channel>(channelMap_[i].load(std::memory_order_relaxed));
+    return out;
 }
 
 void NUOLSEngine::initLfeLpf()
@@ -68,7 +83,7 @@ void NUOLSEngine::setMasterGainDb(float db)
 void NUOLSEngine::loadHRIR(Channel ch, const float* hrirL, const float* hrirR, int hrirLength)
 {
     int idx = static_cast<int>(ch);
-    if (idx >= static_cast<int>(fdls_.size())) return;
+    if (idx < 0 || idx >= static_cast<int>(fdls_.size())) return;
     fdls_[idx].left->loadHRIR(hrirL, hrirLength);
     fdls_[idx].right->loadHRIR(hrirR, hrirLength);
 }
@@ -76,7 +91,7 @@ void NUOLSEngine::loadHRIR(Channel ch, const float* hrirL, const float* hrirR, i
 bool NUOLSEngine::loadHRIRPending(Channel ch, const float* hrirL, const float* hrirR, int hrirLength)
 {
     int idx = static_cast<int>(ch);
-    if (idx >= static_cast<int>(fdls_.size())) return false;
+    if (idx < 0 || idx >= static_cast<int>(fdls_.size())) return false;
     auto& pair = fdls_[idx];
     if (!pair.left || !pair.right) return false;
     if (pair.left->isCrossfading() || pair.right->isCrossfading()) return false;
@@ -106,11 +121,13 @@ void NUOLSEngine::process(const float* const* in, float* out, int numChannels)
 {
     std::memset(out, 0, 2 * partitionSize_ * sizeof(float));
 
-    for (int ch = 0; ch < numChannels && ch < static_cast<int>(fdls_.size()); ++ch) {
-        Channel channel = static_cast<Channel>(ch);
+    for (int slot = 0; slot < numChannels && slot < MAX_CHANNELS; ++slot) {
+        if (!in[slot]) continue;
+        Channel channel = static_cast<Channel>(channelMap_[slot].load(std::memory_order_relaxed));
+        if (channel == Channel::INVALID) continue;
 
         if (channel == Channel::LFE) {
-            const float* lfe = in[ch];
+            const float* lfe = in[slot];
             for (int f = 0; f < partitionSize_; ++f) {
                 // LPF then write into delay line; read delayed sample for output
                 float filtered = lfeBq2_.tick(lfeBq1_.tick(lfe[f]));
@@ -123,11 +140,13 @@ void NUOLSEngine::process(const float* const* in, float* out, int numChannels)
             continue;
         }
 
-        auto& pair = fdls_[ch];
+        const int chIdx = static_cast<int>(channel);
+        if (chIdx < 0 || chIdx >= static_cast<int>(fdls_.size())) continue;
+        auto& pair = fdls_[chIdx];
         if (!pair.left->isLoaded()) continue;
 
-        pair.left->process(in[ch], tempL_.data());
-        pair.right->process(in[ch], tempR_.data());
+        pair.left->process(in[slot], tempL_.data());
+        pair.right->process(in[slot], tempR_.data());
 
         for (int f = 0; f < partitionSize_; ++f) {
             out[2 * f]     += tempL_[f];

@@ -19,11 +19,13 @@ void MainComponent::loadSOFA(const juce::File& f)
     const uint64_t gen = sofaLoadGen_->fetch_add(1, std::memory_order_relaxed) + 1;
     auto genPtr = sofaLoadGen_;
     juce::Component::SafePointer<MainComponent> safeThis(this);
+    const ChannelMap chMap = processor_.channelMap();
+    const int activeInCh = activeInputChannels_;
 
     hrirPanel_.showLoading(fileName);
     statusBar_.setText("Loading SOFA...", juce::dontSendNotification);
 
-    std::thread([path, fileName, cfg, sr, gen, genPtr, safeThis]() {
+    std::thread([path, fileName, cfg, sr, chMap, activeInCh, gen, genPtr, safeThis]() {
         if (genPtr->load(std::memory_order_relaxed) != gen) return;
 
         auto sofaNew = std::make_shared<SOFALoader>();
@@ -48,15 +50,13 @@ void MainComponent::loadSOFA(const juce::File& f)
         auto engine = std::make_shared<NUOLSEngine>(cfg.bufferFrames, numPartitions, sr);
         engine->setMasterGainDb(cfg.masterGainDb);
         engine->setLfeGainDb(cfg.lfeGainDb);
+        engine->setChannelMap(chMap);
 
-        int loaded = 0;
-        for (int i = 0; i < cfg.inputChannels && i < MAX_CHANNELS; ++i) {
-            auto ch = static_cast<Channel>(i);
-            if (ch == Channel::LFE || ch == Channel::INVALID) continue;
-            auto hrir = sofaNew->getHRIRForChannel(ch);
+        for (const auto& info : SPEAKER_TABLE) {
+            if (info.isLFE) continue;
+            auto hrir = sofaNew->getHRIRForChannel(info.channel);
             if (!hrir) continue;
-            engine->loadHRIR(ch, hrir->left.data(), hrir->right.data(), hrir->irLength);
-            ++loaded;
+            engine->loadHRIR(info.channel, hrir->left.data(), hrir->right.data(), hrir->irLength);
         }
 
         auto allHrirs = sofaNew->getAllHRIRs();
@@ -66,37 +66,47 @@ void MainComponent::loadSOFA(const juce::File& f)
             dfe.compute(allHrirs, sofaNew->irLength());
             if (genPtr->load(std::memory_order_relaxed) != gen) return;
             if (dfe.isReady()) {
-                for (int i = 0; i < cfg.inputChannels && i < MAX_CHANNELS; ++i) {
-                    auto ch = static_cast<Channel>(i);
-                    if (ch == Channel::LFE || ch == Channel::INVALID) continue;
-                    auto hrir = sofaNew->getHRIRForChannel(ch);
+                for (const auto& info : SPEAKER_TABLE) {
+                    if (info.isLFE) continue;
+                    auto hrir = sofaNew->getHRIRForChannel(info.channel);
                     if (!hrir) continue;
                     auto compL = dfe.apply(hrir->left.data(),  hrir->irLength);
                     auto compR = dfe.apply(hrir->right.data(), hrir->irLength);
-                    engine->loadHRIR(ch, compL.data(), compR.data(), hrir->irLength);
+                    engine->loadHRIR(info.channel, compL.data(), compR.data(), hrir->irLength);
                 }
             }
+        }
+
+        int loaded = 0;
+        for (int slot = 0; slot < activeInCh && slot < MAX_CHANNELS; ++slot) {
+            const Channel ch = chMap[static_cast<size_t>(slot)];
+            if (ch == Channel::INVALID || speakerInfo(ch).isLFE) continue;
+            if (sofaNew->getHRIRForChannel(ch)) ++loaded;
         }
 
         if (genPtr->load(std::memory_order_relaxed) != gen) return;
 
         juce::MessageManager::callAsync(
-            [safeThis, gen, genPtr, path, fileName, sr, cfg, loaded, measurements,
+            [safeThis, gen, genPtr, path, fileName, sr, loaded, measurements,
              sofaNew = std::move(sofaNew), engine = std::move(engine)]() mutable {
                 if (!safeThis || genPtr->load(std::memory_order_relaxed) != gen) return;
 
                 safeThis->trackingCtl_.reset();       // rebuild below — engine/sofa are being replaced
                 safeThis->sofa_ = std::move(sofaNew);
                 const auto& latestCfg = safeThis->processor_.config();
+                const ChannelMap latestMap = safeThis->processor_.channelMap();
                 engine->setMasterGainDb(latestCfg.masterGainDb);
                 engine->setLfeGainDb(latestCfg.lfeGainDb);
+                engine->setChannelMap(latestMap);
                 safeThis->trackingCtl_ = std::make_unique<TrackingController>(
                     safeThis->headTracker_, *safeThis->sofa_, engine);
                 safeThis->processor_.setEngine(std::move(engine));
 
                 safeThis->hrirPanel_.showSOFAInfo(path, measurements,
                                                  safeThis->sofa_->irLength(), sr);
-                safeThis->multiMeter_.setActiveChannels(cfg.inputChannels);
+                safeThis->hrirPanel_.setChannelLayout(latestMap, safeThis->activeInputChannels_);
+                safeThis->multiMeter_.setChannelLayout(
+                    latestMap, safeThis->stereoEqMode_ ? 2 : safeThis->activeInputChannels_);
                 safeThis->statusBar_.setText(
                     "SOFA loaded: " + fileName + "  (" + juce::String(loaded) + " channels)",
                     juce::dontSendNotification);

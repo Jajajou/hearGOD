@@ -215,7 +215,7 @@ void MainComponent::setupControls()
         stereoEqMode_ = modeBtn_.getToggleState();
         modeBtn_.setButtonText(stereoEqMode_ ? "Stereo EQ" : "Binaural");
         processor_.setStereoEqMode(stereoEqMode_);
-        multiMeter_.setActiveChannels(stereoEqMode_ ? 2 : processor_.config().inputChannels);
+        multiMeter_.setActiveChannels(stereoEqMode_ ? 2 : activeInputChannels_);
         hrirPanel_.setStereoMode(stereoEqMode_);
 
         {

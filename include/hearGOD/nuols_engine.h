@@ -2,12 +2,13 @@
 #include "hearGOD/fdl.h"
 #include "hearGOD/types.h"
 #include <array>
+#include <atomic>
 #include <memory>
 
 namespace hearGOD {
 
 // NUOLS Engine — processes one multichannel buffer → stereo binaural
-// One FDL pair (L ear + R ear) per input channel, excluding LFE
+// One FDL pair (L ear + R ear) per logical Channel, excluding LFE
 class NUOLSEngine {
 public:
     explicit NUOLSEngine(int partitionSize = BUFFER_FRAMES,
@@ -22,6 +23,11 @@ public:
 
     // True if any channel is still crossfading to a pending HRIR.
     bool isCrossfading() const;
+
+    // Set input slot -> logical Channel mapping (lock-free, RT-safe).
+    // Defaults to defaultAtmos916Layout().
+    void setChannelMap(const ChannelMap& map) noexcept;
+    ChannelMap channelMap() const noexcept;
 
     // in:  deinterleaved input, numChannels × BUFFER_FRAMES
     // out: interleaved stereo output, 2 × BUFFER_FRAMES
@@ -41,6 +47,7 @@ private:
         std::unique_ptr<FDL> right;
     };
     std::array<ChannelFDLs, MAX_CHANNELS> fdls_;
+    std::array<std::atomic<uint8_t>, MAX_CHANNELS> channelMap_{};
 
     float lfeGainLinear_    = 1.0f;
     float masterGainLinear_ = 1.0f;
