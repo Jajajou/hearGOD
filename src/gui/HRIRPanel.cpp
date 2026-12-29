@@ -123,6 +123,14 @@ void HRIRPanel::showSOFAInfo(const juce::String& path, int measurements,
     sofaStatusLabel_.setColour(juce::Label::textColourId, juce::Colour(kGreen));
 }
 
+void HRIRPanel::showLoading(const juce::String& fileName)
+{
+    sofaNameLabel_.setText(fileName, juce::dontSendNotification);
+    sofaMetaLabel_.setText("", juce::dontSendNotification);
+    sofaStatusLabel_.setText("Loading SOFA...", juce::dontSendNotification);
+    sofaStatusLabel_.setColour(juce::Label::textColourId, juce::Colour(kMuted));
+}
+
 void HRIRPanel::showError(const juce::String& msg)
 {
     sofaStatusLabel_.setText(msg, juce::dontSendNotification);

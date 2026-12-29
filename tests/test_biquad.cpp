@@ -146,3 +146,92 @@ TEST(BiquadChain, LfeButterworth120HzAttenuation)
     float peakLow = sinePeakAfterFilter(chain2, 40.0f);
     EXPECT_GT(peakLow, 0.9f);
 }
+
+// Compute exact steady-state magnitude in dB of a biquad at freqHz
+static double coeffMagnitudeDb(const BiquadCoeff& c, double freqHz, double sampleRate)
+{
+    const double w = 2.0 * M_PI * freqHz / sampleRate;
+    const double cw = std::cos(w), c2w = std::cos(2.0 * w);
+    const double sw = std::sin(w), s2w = std::sin(2.0 * w);
+    const double nR = c.b0 + c.b1 * cw + c.b2 * c2w;
+    const double nI = -(c.b1 * sw + c.b2 * s2w);
+    const double dR = 1.0 + c.a1 * cw + c.a2 * c2w;
+    const double dI = -(c.a1 * sw + c.a2 * s2w);
+    const double mag2 = (nR * nR + nI * nI) / (dR * dR + dI * dI);
+    return 10.0 * std::log10(mag2);
+}
+
+// AutoEQ / Equalizer APO shelf reference using alpha = sin(w0) / (2 * Q)
+static double autoEqShelfRefDb(bool highShelf, double fc, double gainDb,
+                               double Q, double evalFreq, double sr)
+{
+    const double A = std::pow(10.0, gainDb / 40.0);
+    const double sqA = std::sqrt(A);
+    const double w0 = 2.0 * M_PI * fc / sr;
+    const double cw = std::cos(w0);
+    const double sw = std::sin(w0);
+    const double alpha = sw / (2.0 * Q);
+
+    BiquadCoeff ref{};
+    if (!highShelf) {
+        const double a0inv = 1.0 / ((A + 1.0) + (A - 1.0) * cw + 2.0 * sqA * alpha);
+        ref.b0 = static_cast<float>(A * ((A + 1.0) - (A - 1.0) * cw + 2.0 * sqA * alpha) * a0inv);
+        ref.b1 = static_cast<float>(2.0 * A * ((A - 1.0) - (A + 1.0) * cw) * a0inv);
+        ref.b2 = static_cast<float>(A * ((A + 1.0) - (A - 1.0) * cw - 2.0 * sqA * alpha) * a0inv);
+        ref.a1 = static_cast<float>(-2.0 * ((A - 1.0) + (A + 1.0) * cw) * a0inv);
+        ref.a2 = static_cast<float>(((A + 1.0) + (A - 1.0) * cw - 2.0 * sqA * alpha) * a0inv);
+    } else {
+        const double a0inv = 1.0 / ((A + 1.0) - (A - 1.0) * cw + 2.0 * sqA * alpha);
+        ref.b0 = static_cast<float>(A * ((A + 1.0) + (A - 1.0) * cw + 2.0 * sqA * alpha) * a0inv);
+        ref.b1 = static_cast<float>(-2.0 * A * ((A - 1.0) + (A + 1.0) * cw) * a0inv);
+        ref.b2 = static_cast<float>(A * ((A + 1.0) + (A - 1.0) * cw - 2.0 * sqA * alpha) * a0inv);
+        ref.a1 = static_cast<float>(2.0 * ((A - 1.0) - (A + 1.0) * cw) * a0inv);
+        ref.a2 = static_cast<float>(((A + 1.0) - (A - 1.0) * cw - 2.0 * sqA * alpha) * a0inv);
+    }
+    return coeffMagnitudeDb(ref, evalFreq, sr);
+}
+
+TEST(BiquadChain, LowShelfMatchesAutoEqQFormula)
+{
+    constexpr float sr = 48000.0f;
+
+    // Q = 0.707 and Q = 1.4 both differ significantly between slope-S and Q=sin(w0)/(2*alpha)
+    for (float Q : {0.707f, 1.4f}) {
+        BiquadCoeff c = makeBiquad(FilterType::LOWSHELF, 105.0f, 6.0f, Q, sr);
+        for (double f : {20.0, 60.0, 105.0, 200.0, 1000.0}) {
+            double got = coeffMagnitudeDb(c, f, sr);
+            double exp = autoEqShelfRefDb(false, 105.0, 6.0, Q, f, sr);
+            EXPECT_NEAR(got, exp, 0.01) << "LOWSHELF Q=" << Q << " at " << f << " Hz";
+        }
+    }
+
+    // Also verify actual processed sine amplitude at 20 Hz for Q = 1.4
+    BiquadChain chain;
+    BiquadCoeff c = makeBiquad(FilterType::LOWSHELF, 40.0f, 6.0f, 1.4f, sr);
+    chain.setFilters({c});
+    float peakDb = 20.0f * std::log10(sinePeakAfterFilter(chain, 20.0f, sr));
+    double expDb = autoEqShelfRefDb(false, 40.0, 6.0, 1.4, 20.0, sr);
+    EXPECT_NEAR(peakDb, expDb, 0.15);
+}
+
+TEST(BiquadChain, HighShelfMatchesAutoEqQFormula)
+{
+    constexpr float sr = 48000.0f;
+
+    for (float Q : {0.707f, 1.4f}) {
+        BiquadCoeff c = makeBiquad(FilterType::HIGHSHELF, 8000.0f, 6.0f, Q, sr);
+        for (double f : {1000.0, 6000.0, 8000.0, 12700.0, 18000.0}) {
+            double got = coeffMagnitudeDb(c, f, sr);
+            double exp = autoEqShelfRefDb(true, 8000.0, 6.0, Q, f, sr);
+            EXPECT_NEAR(got, exp, 0.01) << "HIGHSHELF Q=" << Q << " at " << f << " Hz";
+        }
+    }
+
+    // Verify processed sine amplitude at 12.7 kHz for Q = 1.4
+    BiquadChain chain;
+    BiquadCoeff c = makeBiquad(FilterType::HIGHSHELF, 10000.0f, 6.0f, 1.4f, sr);
+    chain.setFilters({c});
+    float peakDb = 20.0f * std::log10(sinePeakAfterFilter(chain, 12700.0f, sr));
+    double expDb = autoEqShelfRefDb(true, 10000.0, 6.0, 1.4, 12700.0, sr);
+    EXPECT_NEAR(peakDb, expDb, 0.15);
+}
