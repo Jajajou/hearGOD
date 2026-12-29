@@ -130,6 +130,7 @@ if(BUILD_TESTING)
         tests/test_gui_perf.cpp
         tests/test_channel_layout.cpp
         tests/test_ear_safety.cpp
+        tests/test_xrun_tracker.cpp
         src/gui/HearGodAudioProcessor.cpp
     )
 

@@ -181,6 +181,10 @@ void MainComponent::setupControls()
     xrunLabel_.setColour(juce::Label::textColourId, juce::Colour(kGreen));
     xrunLabel_.setFont(juce::Font(juce::FontOptions{}.withHeight(10.0f)));
     xrunLabel_.setJustificationType(juce::Justification::centred);
+    xrunLabel_.setText("Xruns: 0", juce::dontSendNotification);
+    xrunLabel_.setTooltip("Click to reset xrun count");
+    xrunLabel_.setMouseCursor(juce::MouseCursor::PointingHandCursor);
+    xrunLabel_.addMouseListener(this, false);
     addAndMakeVisible(xrunLabel_);
 
     latencyLabel_.setColour(juce::Label::textColourId, juce::Colour(kMuted));
