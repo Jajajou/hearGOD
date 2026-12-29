@@ -9,13 +9,24 @@ HearGodAudioProcessor::HearGodAudioProcessor(AudioConfig cfg)
     : config_(std::move(cfg))
     , engine_(std::make_shared<NUOLSEngine>(config_.bufferFrames, 4))
     , eq_(std::make_shared<BiquadChain>())
-{}
+{
+    engine_->setChannelMap(channelMap_);
+}
 
 void HearGodAudioProcessor::setEngine(std::shared_ptr<NUOLSEngine> engine)
 {
     // Message-thread call. std::shared_ptr assignment is not RT-safe but
     // we accept one glitch cycle vs. the complexity of lock-free pointer swap.
+    if (engine)
+        engine->setChannelMap(channelMap_);
     engine_ = std::move(engine);
+}
+
+void HearGodAudioProcessor::setChannelMap(const ChannelMap& map)
+{
+    channelMap_ = map;
+    if (engine_)
+        engine_->setChannelMap(map);
 }
 
 void HearGodAudioProcessor::setEQ(std::shared_ptr<BiquadChain> eq)

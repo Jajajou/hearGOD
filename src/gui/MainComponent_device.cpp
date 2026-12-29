@@ -1,4 +1,5 @@
 #include "MainComponent.h"
+#include <algorithm>
 #include <cmath>
 
 namespace hearGOD {
@@ -17,6 +18,7 @@ void MainComponent::setupDeviceManager()
 
     deviceManager_.addAudioCallback(&processor_);
     deviceManager_.addChangeListener(this);
+    refreshInputChannelLayout();
 }
 
 void MainComponent::populateDeviceCombos()
@@ -71,10 +73,30 @@ void MainComponent::applyDeviceSelection()
         statusBar_.setText("Device error: " + err, juce::dontSendNotification);
         logPanel_.log("Device error: " + err, LogPanel::Level::Error);
     } else {
+        refreshInputChannelLayout();
         statusBar_.setText("IN: " + setup.inputDeviceName + "   OUT: " + setup.outputDeviceName,
                            juce::dontSendNotification);
         logPanel_.log("Device -> IN: " + setup.inputDeviceName + "  OUT: " + setup.outputDeviceName);
     }
+}
+
+void MainComponent::refreshInputChannelLayout()
+{
+    juce::AudioDeviceManager::AudioDeviceSetup setup;
+    deviceManager_.getAudioDeviceSetup(setup);
+
+    const auto layout = readInputChannelLayout(setup.inputDeviceName.toStdString());
+    int activeCh = layout.activeChannels;
+    if (auto* dev = deviceManager_.getCurrentAudioDevice()) {
+        const int bits = dev->getActiveInputChannels().countNumberOfSetBits();
+        if (bits > 0)
+            activeCh = std::min(bits, MAX_CHANNELS);
+    }
+    activeInputChannels_ = std::clamp(activeCh, 1, MAX_CHANNELS);
+
+    processor_.setChannelMap(layout.map);
+    hrirPanel_.setChannelLayout(layout.map, activeInputChannels_);
+    multiMeter_.setChannelLayout(layout.map, stereoEqMode_ ? 2 : activeInputChannels_);
 }
 
 void MainComponent::changeListenerCallback(juce::ChangeBroadcaster*)
@@ -90,6 +112,7 @@ void MainComponent::changeListenerCallback(juce::ChangeBroadcaster*)
     for (int i = 1; i <= outputDeviceCombo_.getNumItems(); ++i)
         if (outputDeviceCombo_.getItemText(i - 1) == prevOut)
             { outputDeviceCombo_.setSelectedId(i, juce::dontSendNotification); break; }
+    refreshInputChannelLayout();
     logPanel_.log("Audio device list updated");
 }
 

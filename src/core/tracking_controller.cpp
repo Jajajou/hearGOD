@@ -19,11 +19,10 @@ bool TrackingController::update()
     if (engine_->isCrossfading()) return false;  // let previous fade finish
 
     bool pushedAny = false;
-    for (int i = 0; i < 12; ++i) {  // 7.1.4 bed+height; LFE skipped below
-        auto ch = static_cast<Channel>(i);
-        if (ch == Channel::LFE) continue;
+    for (const auto& info : SPEAKER_TABLE) {
+        if (info.isLFE) continue;
 
-        SpeakerPosition rotated = rotateByHead(SPEAKER_POSITIONS_7_1_4[i],
+        SpeakerPosition rotated = rotateByHead(info.position,
                                                pose.yaw, pose.pitch, pose.roll);
         auto hrir = sofa_.getNearestHRIR(rotated.azimuth, rotated.elevation);
         if (!hrir) continue;
@@ -32,9 +31,9 @@ bool TrackingController::update()
         if (dfe_ && dfe_->isReady()) {
             auto compL = dfe_->apply(hrir->left.data(),  hrir->irLength);
             auto compR = dfe_->apply(hrir->right.data(), hrir->irLength);
-            ok = engine_->loadHRIRPending(ch, compL.data(), compR.data(), hrir->irLength);
+            ok = engine_->loadHRIRPending(info.channel, compL.data(), compR.data(), hrir->irLength);
         } else {
-            ok = engine_->loadHRIRPending(ch, hrir->left.data(), hrir->right.data(),
+            ok = engine_->loadHRIRPending(info.channel, hrir->left.data(), hrir->right.data(),
                                           hrir->irLength);
         }
         if (ok) pushedAny = true;

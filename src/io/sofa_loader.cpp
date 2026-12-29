@@ -85,11 +85,10 @@ std::optional<HRIRPair> SOFALoader::getHRIRForChannel(Channel ch) const
 {
     if (!loaded_) return std::nullopt;
 
-    int idx = static_cast<int>(ch);
-    if (idx < 0 || idx >= static_cast<int>(SPEAKER_POSITIONS_7_1_4.size()))
+    if (static_cast<uint8_t>(ch) >= MAX_CHANNELS)
         return std::nullopt;
 
-    const auto& pos = SPEAKER_POSITIONS_7_1_4[idx];
+    const auto& pos = speakerInfo(ch).position;
     return getNearestHRIR(pos.azimuth, pos.elevation);
 }
 

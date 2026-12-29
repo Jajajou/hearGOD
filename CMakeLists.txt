@@ -45,6 +45,7 @@ set(CORE_SOURCES
     src/core/fdl.cpp
     src/core/dfe_compensator.cpp
     src/core/tracking_controller.cpp
+    src/audio/channel_layout.cpp
     src/audio/channel_router.cpp
     src/audio/portaudio_backend.cpp
     src/io/sofa_loader.cpp
@@ -122,6 +123,7 @@ if(BUILD_TESTING)
         tests/test_integration.cpp
         tests/test_head_rotation.cpp
         tests/test_head_tracker.cpp
+        tests/test_channel_layout.cpp
     )
 
     add_executable(hearGOD_tests ${TEST_SOURCES})

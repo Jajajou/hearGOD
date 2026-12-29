@@ -17,6 +17,7 @@ public:
 
     // Set which input channels are active (determines which rows to show)
     void setActiveChannels(int numChannels);
+    void setChannelLayout(const ChannelMap& map, int numChannels);
 
     // Update peaks — call from any thread
     void setInputPeak(int channelIndex, float linear);
@@ -29,6 +30,7 @@ private:
     void timerCallback() override;
 
     int numChannels_ = 16;
+    ChannelMap channelMap_ = defaultAtmos916Layout();
 
     struct Chan {
         std::atomic<float> peak{0.0f};
@@ -54,8 +56,6 @@ private:
                  const Chan& ch, bool isBinaural = false) const;
     float linearToNorm(float linear) const noexcept;
     juce::String dbText(float linear) const;
-
-    static const char* channelTag(int idx);
 };
 
 } // namespace hearGOD

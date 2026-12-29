@@ -14,30 +14,6 @@ static constexpr uint32_t kRed      = 0xFFEF4444;
 static constexpr uint32_t kAccent   = 0xFF7C5CBF;
 static constexpr uint32_t kLFE      = 0xFF8B5CF6; // purple for LFE
 
-// Channel short-name tags matching prototype
-const char* MultiChannelMeter::channelTag(int idx)
-{
-    switch (idx) {
-        case 0:  return "L";
-        case 1:  return "R";
-        case 2:  return "C";
-        case 3:  return "LFE";
-        case 4:  return "Ls";
-        case 5:  return "Rs";
-        case 6:  return "SL";
-        case 7:  return "SR";
-        case 8:  return "TFL";
-        case 9:  return "TFR";
-        case 10: return "TBL";
-        case 11: return "TBR";
-        case 12: return "Lss";
-        case 13: return "Rss";
-        case 14: return "TSL";
-        case 15: return "TSR";
-        default: return "?";
-    }
-}
-
 MultiChannelMeter::MultiChannelMeter()
 {
     startTimerHz(50);
@@ -50,6 +26,13 @@ MultiChannelMeter::~MultiChannelMeter()
 
 void MultiChannelMeter::setActiveChannels(int n)
 {
+    numChannels_ = std::clamp(n, 1, MAX_CHANNELS);
+    repaint();
+}
+
+void MultiChannelMeter::setChannelLayout(const ChannelMap& map, int n)
+{
+    channelMap_ = map;
     numChannels_ = std::clamp(n, 1, MAX_CHANNELS);
     repaint();
 }
@@ -163,19 +146,23 @@ void MultiChannelMeter::paint(juce::Graphics& g)
     g.setFont(juce::Font(juce::FontOptions{}.withHeight(9.5f)));
 
     for (int i = 0; i < numChannels_; ++i) {
-        const bool isLFE = (i == 3);
+        const auto idx = static_cast<size_t>(i);
+        const Channel ch = channelMap_[idx];
+        const auto& info = speakerInfo(ch);
+        const bool isLFE = info.isLFE;
+        const char* tag = (ch == Channel::INVALID) ? "?" : info.tag;
 
         // Tag
         g.setColour(isLFE ? juce::Colour(kLFE) : juce::Colour(kMuted));
-        g.drawText(channelTag(i), 0, (int)y, (int)kTagW, (int)kBarH,
+        g.drawText(tag, 0, (int)y, (int)kTagW, (int)kBarH,
                    juce::Justification::centredRight);
 
         // Bar
-        drawBar(g, barX, y, barW, inputs_[i]);
+        drawBar(g, barX, y, barW, inputs_[idx]);
 
         // dB readout
         g.setColour(juce::Colour(kMuted));
-        g.drawText(dbText(inputs_[i].display),
+        g.drawText(dbText(inputs_[idx].display),
                    (int)(barX + barW + 3), (int)y,
                    (int)kDbW, (int)kBarH,
                    juce::Justification::centredLeft);

@@ -30,15 +30,14 @@ void MainComponent::loadSOFA(const juce::File& f)
     auto engine = std::make_shared<NUOLSEngine>(cfg.bufferFrames, numPartitions, sr);
     engine->setMasterGainDb(cfg.masterGainDb);
     engine->setLfeGainDb(cfg.lfeGainDb);
+    const ChannelMap& chMap = processor_.channelMap();
+    engine->setChannelMap(chMap);
 
-    int loaded = 0;
-    for (int i = 0; i < cfg.inputChannels && i < MAX_CHANNELS; ++i) {
-        auto ch = static_cast<Channel>(i);
-        if (ch == Channel::LFE || ch == Channel::INVALID) continue;
-        auto hrir = sofa.getHRIRForChannel(ch);
+    for (const auto& info : SPEAKER_TABLE) {
+        if (info.isLFE) continue;
+        auto hrir = sofa.getHRIRForChannel(info.channel);
         if (!hrir) continue;
-        engine->loadHRIR(ch, hrir->left.data(), hrir->right.data(), hrir->irLength);
-        ++loaded;
+        engine->loadHRIR(info.channel, hrir->left.data(), hrir->right.data(), hrir->irLength);
     }
 
     {
@@ -46,16 +45,22 @@ void MainComponent::loadSOFA(const juce::File& f)
         DFECompensator dfe;
         dfe.compute(allHrirs, sofa.irLength());
         if (dfe.isReady()) {
-            for (int i = 0; i < cfg.inputChannels && i < MAX_CHANNELS; ++i) {
-                auto ch = static_cast<Channel>(i);
-                if (ch == Channel::LFE || ch == Channel::INVALID) continue;
-                auto hrir = sofa.getHRIRForChannel(ch);
+            for (const auto& info : SPEAKER_TABLE) {
+                if (info.isLFE) continue;
+                auto hrir = sofa.getHRIRForChannel(info.channel);
                 if (!hrir) continue;
                 auto compL = dfe.apply(hrir->left.data(),  hrir->irLength);
                 auto compR = dfe.apply(hrir->right.data(), hrir->irLength);
-                engine->loadHRIR(ch, compL.data(), compR.data(), hrir->irLength);
+                engine->loadHRIR(info.channel, compL.data(), compR.data(), hrir->irLength);
             }
         }
+    }
+
+    int loaded = 0;
+    for (int slot = 0; slot < activeInputChannels_ && slot < MAX_CHANNELS; ++slot) {
+        const Channel ch = chMap[static_cast<size_t>(slot)];
+        if (ch == Channel::INVALID || speakerInfo(ch).isLFE) continue;
+        if (sofa.getHRIRForChannel(ch)) ++loaded;
     }
 
     trackingCtl_ = std::make_unique<TrackingController>(headTracker_, *sofa_, engine);
@@ -63,7 +68,8 @@ void MainComponent::loadSOFA(const juce::File& f)
 
     const int measurements = (int)(sofa.getAllHRIRs().size() / 2);
     hrirPanel_.showSOFAInfo(path, measurements, sofa.irLength(), sr);
-    multiMeter_.setActiveChannels(cfg.inputChannels);
+    hrirPanel_.setChannelLayout(chMap, activeInputChannels_);
+    multiMeter_.setChannelLayout(chMap, stereoEqMode_ ? 2 : activeInputChannels_);
     statusBar_.setText("SOFA loaded: " + f.getFileName() +
                        "  (" + juce::String(loaded) + " channels)",
                        juce::dontSendNotification);

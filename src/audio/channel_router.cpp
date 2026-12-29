@@ -3,26 +3,16 @@
 namespace hearGOD {
 
 ChannelRouter::ChannelRouter()
-{
-    mapping_.fill(Channel::INVALID);
+    : mapping_(defaultAtmos916Layout())
+{}
 
-    // Default 9.1.6 layout (Apple Music Atmos / Dolby Atmos 16ch, ITU-R BS.2094)
-    mapping_[0]  = Channel::FL;
-    mapping_[1]  = Channel::FR;
-    mapping_[2]  = Channel::FC;
-    mapping_[3]  = Channel::LFE;
-    mapping_[4]  = Channel::BL;
-    mapping_[5]  = Channel::BR;
-    mapping_[6]  = Channel::SL;
-    mapping_[7]  = Channel::SR;
-    mapping_[8]  = Channel::TFL;
-    mapping_[9]  = Channel::TFR;
-    mapping_[10] = Channel::TBL;
-    mapping_[11] = Channel::TBR;
-    mapping_[12] = Channel::LSS;
-    mapping_[13] = Channel::RSS;
-    mapping_[14] = Channel::TSL;
-    mapping_[15] = Channel::TSR;
+ChannelRouter::ChannelRouter(const ChannelMap& map)
+    : mapping_(map)
+{}
+
+void ChannelRouter::setLayout(const ChannelMap& map)
+{
+    mapping_ = map;
 }
 
 void ChannelRouter::setMapping(int inputIdx, Channel ch)

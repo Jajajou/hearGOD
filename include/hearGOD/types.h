@@ -9,82 +9,121 @@ constexpr int BUFFER_FRAMES     = 256;      // default 5.33ms latency
 constexpr int MAX_BUFFER_FRAMES = 1024;     // stack limit for RT arrays
 constexpr int MAX_CHANNELS      = 16;       // BlackHole 16ch
 
-// ITU-R BS.2051 channel IDs for 7.1 bed
+// Canonical Dolby Atmos 9.1.6 speaker channel IDs.
+// Numeric values 0..15 match SPEAKER_TABLE indices and Atmos 9.1.6 slot order.
 enum class Channel : uint8_t {
-    FL  = 0,  // Front Left
-    FR  = 1,  // Front Right
-    FC  = 2,  // Front Center
+    FL  = 0,  // Front Left          (CoreAudio L)
+    FR  = 1,  // Front Right         (CoreAudio R)
+    FC  = 2,  // Front Center        (CoreAudio C)
     LFE = 3,  // Low Frequency Effects
-    BL  = 4,  // Back Left (Ls)
-    BR  = 5,  // Back Right (Rs)
-    SL  = 6,  // Side Left
-    SR  = 7,  // Side Right
-    TFL = 8,  // Top Front Left
-    TFR = 9,  // Top Front Right
-    TBL = 10, // Top Back Left
-    TBR = 11, // Top Back Right
-    // Extended — Apple Music Atmos 9.1.6 / Dolby Atmos 9.1.6
-    LSS = 12, // Left Side Surround  (ch12 in Apple Music 16ch)
-    RSS = 13, // Right Side Surround (ch13 in Apple Music 16ch)
-    TSL = 14, // Top Side Left       (ch14)
-    TSR = 15, // Top Side Right      (ch15)
+    SL  = 4,  // Side Left           (CoreAudio Ls)
+    SR  = 5,  // Side Right          (CoreAudio Rs)
+    BL  = 6,  // Back Left           (CoreAudio Rls)
+    BR  = 7,  // Back Right          (CoreAudio Rrs)
+    LW  = 8,  // Left Wide           (CoreAudio Lw)
+    RW  = 9,  // Right Wide          (CoreAudio Rw)
+    TFL = 10, // Top Front Left      (CoreAudio Vhl)
+    TFR = 11, // Top Front Right     (CoreAudio Vhr)
+    TSL = 12, // Top Side Left       (CoreAudio Ltm)
+    TSR = 13, // Top Side Right      (CoreAudio Rtm)
+    TBL = 14, // Top Back Left       (CoreAudio Ltr)
+    TBR = 15, // Top Back Right      (CoreAudio Rtr)
     INVALID = 255
 };
 
 // SOFA azimuth/elevation for each channel (degrees)
-// Convention: azimuth 0° = front, +90° = left, elevation 0° = horizontal
+// Convention: azimuth 0° = front, +90° = left, -90° = right, elevation 0° = horizontal, +90° = up
 struct SpeakerPosition {
     float azimuth;    // degrees
     float elevation;  // degrees
     float distance;   // meters (usually 1.0 for HRTF)
 };
 
-// 7.1.4 standard positions — ITU-R BS.2051 / BS.2094 / Dolby Atmos
-// azimuth: 0°=front, +90°=left, -90°=right (SOFA convention)
-// Indexed by Channel enum value (0–11)
-constexpr std::array<SpeakerPosition, 16> SPEAKER_POSITIONS_7_1_4 = {{
-    {  30.0f,   0.0f, 1.0f },  // FL
-    { -30.0f,   0.0f, 1.0f },  // FR
-    {   0.0f,   0.0f, 1.0f },  // FC
-    {   0.0f,   0.0f, 1.0f },  // LFE (bypass — no HRIR)
-    { 135.0f,   0.0f, 1.0f },  // BL  (rear surround)
-    {-135.0f,   0.0f, 1.0f },  // BR  (rear surround)
-    {  90.0f,   0.0f, 1.0f },  // SL
-    { -90.0f,   0.0f, 1.0f },  // SR
-    {  45.0f,  45.0f, 1.0f },  // TFL (Top Front Left)
-    { -45.0f,  45.0f, 1.0f },  // TFR (Top Front Right)
-    { 135.0f,  45.0f, 1.0f },  // TBL (Top Back Left)
-    {-135.0f,  45.0f, 1.0f },  // TBR (Top Back Right)
-    {  90.0f,   0.0f, 1.0f },  // LSS (Left Side Surround  — same az as SL)
-    { -90.0f,   0.0f, 1.0f },  // RSS (Right Side Surround — same az as SR)
-    {  90.0f,  45.0f, 1.0f },  // TSL (Top Side Left)
-    { -90.0f,  45.0f, 1.0f },  // TSR (Top Side Right)
+// Single canonical metadata entry for one speaker channel.
+struct SpeakerInfo {
+    Channel         channel;
+    const char*     tag;
+    const char*     name;
+    SpeakerPosition position;
+    bool            isLFE;
+};
+
+// Single source of truth for all 16 speaker channels, indexed by static_cast<int>(Channel).
+inline constexpr std::array<SpeakerInfo, MAX_CHANNELS> SPEAKER_TABLE = {{
+    { Channel::FL,  "FL",  "Front Left",       {  30.0f,  0.0f, 1.0f }, false },
+    { Channel::FR,  "FR",  "Front Right",      { -30.0f,  0.0f, 1.0f }, false },
+    { Channel::FC,  "FC",  "Front Center",     {   0.0f,  0.0f, 1.0f }, false },
+    { Channel::LFE, "LFE", "Low Freq Effects", {   0.0f,  0.0f, 1.0f }, true  },
+    { Channel::SL,  "SL",  "Side Left",        {  90.0f,  0.0f, 1.0f }, false },
+    { Channel::SR,  "SR",  "Side Right",       { -90.0f,  0.0f, 1.0f }, false },
+    { Channel::BL,  "BL",  "Back Left",        { 135.0f,  0.0f, 1.0f }, false },
+    { Channel::BR,  "BR",  "Back Right",       {-135.0f,  0.0f, 1.0f }, false },
+    { Channel::LW,  "LW",  "Left Wide",        {  60.0f,  0.0f, 1.0f }, false },
+    { Channel::RW,  "RW",  "Right Wide",       { -60.0f,  0.0f, 1.0f }, false },
+    { Channel::TFL, "TFL", "Top Front Left",   {  45.0f, 45.0f, 1.0f }, false },
+    { Channel::TFR, "TFR", "Top Front Right",  { -45.0f, 45.0f, 1.0f }, false },
+    { Channel::TSL, "TSL", "Top Side Left",    {  90.0f, 45.0f, 1.0f }, false },
+    { Channel::TSR, "TSR", "Top Side Right",   { -90.0f, 45.0f, 1.0f }, false },
+    { Channel::TBL, "TBL", "Top Back Left",    { 135.0f, 45.0f, 1.0f }, false },
+    { Channel::TBR, "TBR", "Top Back Right",   {-135.0f, 45.0f, 1.0f }, false },
 }};
 
-// Backwards compat alias (7.1 subset is first 8 entries)
-inline constexpr auto& SPEAKER_POSITIONS_7_1 = SPEAKER_POSITIONS_7_1_4;
+inline constexpr SpeakerInfo INVALID_SPEAKER_INFO {
+    Channel::INVALID, "INVALID", "Invalid", { 0.0f, 0.0f, 1.0f }, false
+};
+
+inline constexpr const SpeakerInfo& speakerInfo(Channel ch) noexcept
+{
+    const auto idx = static_cast<uint8_t>(ch);
+    if (idx < MAX_CHANNELS)
+        return SPEAKER_TABLE[idx];
+    return INVALID_SPEAKER_INFO;
+}
 
 inline constexpr const char* channelName(Channel ch) noexcept
 {
-    switch (ch) {
-        case Channel::FL:  return "FL";
-        case Channel::FR:  return "FR";
-        case Channel::FC:  return "FC";
-        case Channel::LFE: return "LFE";
-        case Channel::BL:  return "BL";
-        case Channel::BR:  return "BR";
-        case Channel::SL:  return "SL";
-        case Channel::SR:  return "SR";
-        case Channel::TFL: return "TFL";
-        case Channel::TFR: return "TFR";
-        case Channel::TBL: return "TBL";
-        case Channel::TBR: return "TBR";
-        case Channel::LSS: return "LSS";
-        case Channel::RSS: return "RSS";
-        case Channel::TSL: return "TSL";
-        case Channel::TSR: return "TSR";
-        default:           return "INVALID";
-    }
+    return speakerInfo(ch).tag;
+}
+
+namespace detail {
+inline constexpr std::array<SpeakerPosition, MAX_CHANNELS> buildSpeakerPositions() noexcept
+{
+    std::array<SpeakerPosition, MAX_CHANNELS> out{};
+    for (size_t i = 0; i < static_cast<size_t>(MAX_CHANNELS); ++i)
+        out[i] = SPEAKER_TABLE[i].position;
+    return out;
+}
+} // namespace detail
+
+// Backwards-compatible position arrays derived from SPEAKER_TABLE (indexed by Channel enum value)
+inline constexpr std::array<SpeakerPosition, MAX_CHANNELS> SPEAKER_POSITIONS_7_1_4 =
+    detail::buildSpeakerPositions();
+inline constexpr auto& SPEAKER_POSITIONS_7_1 = SPEAKER_POSITIONS_7_1_4;
+
+// Input slot index (0..15) → logical speaker Channel
+using ChannelMap = std::array<Channel, MAX_CHANNELS>;
+
+// Canonical macOS kAudioChannelLayoutTag_Atmos_9_1_6 slot order:
+// L(1), R(2), C(3), LFE(4), Ls(5), Rs(6), Rls(33), Rrs(34),
+// Lw(35), Rw(36), Vhl(13), Vhr(15), Ltm(49), Rtm(51), Ltr(52), Rtr(54)
+inline constexpr ChannelMap defaultAtmos916Layout() noexcept
+{
+    return {{
+        Channel::FL,  Channel::FR,  Channel::FC,  Channel::LFE,
+        Channel::SL,  Channel::SR,  Channel::BL,  Channel::BR,
+        Channel::LW,  Channel::RW,  Channel::TFL, Channel::TFR,
+        Channel::TSL, Channel::TSR, Channel::TBL, Channel::TBR,
+    }};
+}
+
+inline constexpr const char* layoutLabel(int numChannels, bool stereoMode = false) noexcept
+{
+    if (stereoMode || numChannels <= 2) return "2.0";
+    if (numChannels >= 16) return "9.1.6";
+    if (numChannels >= 12) return "7.1.4";
+    if (numChannels >= 8)  return "7.1";
+    if (numChannels >= 6)  return "5.1";
+    return "2.0";
 }
 
 struct AudioConfig {
