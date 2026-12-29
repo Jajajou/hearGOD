@@ -278,7 +278,8 @@ void MainComponent::setupControls()
     statusBar_.setColour(juce::Label::textColourId,       juce::Colour(kMuted));
     statusBar_.setColour(juce::Label::backgroundColourId, juce::Colour(kSurface));
     statusBar_.setFont(juce::Font(juce::FontOptions{}.withHeight(10.0f)));
-    statusBar_.setText("hearGOD v0.1.0", juce::dontSendNotification);
+    statusBar_.setText(juce::String("hearGOD v") + JUCE_APPLICATION_VERSION_STRING,
+                       juce::dontSendNotification);
     statusBar_.setJustificationType(juce::Justification::centredLeft);
     addAndMakeVisible(statusBar_);
 
@@ -299,7 +300,7 @@ void MainComponent::setupControls()
     };
     addAndMakeVisible(logToggleBtn_);
 
-    logPanel_.log("hearGOD v0.1.0 started");
+    logPanel_.log(juce::String("hearGOD v") + JUCE_APPLICATION_VERSION_STRING + " started");
 }
 
 } // namespace hearGOD

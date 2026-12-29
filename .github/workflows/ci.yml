@@ -34,7 +34,7 @@ jobs:
           cmake -B build -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
 
       - name: Build
-        run: cmake --build build --parallel --target hearGOD_tests
+        run: cmake --build build --parallel --target hearGOD_tests hearGOD_app
 
       - name: Test
         run: |

@@ -106,7 +106,7 @@ AutoEQ presets work directly — download for your IEM and pass with `--eq`.
 |---------|-------------|-------|
 | [FABIAN (TU Berlin)](https://depositonce.tu-berlin.de/items/5504e604-3be7-4fca-b7e5-79ab680e83c0) | 11950 | Anechoic, MIT license |
 | [3D3A Princeton](https://www.princeton.edu/3D3A/HRTFMeasurements.html) | 648 | Anechoic, well-documented |
-| [LISTEN (IRCAM)](http://recherche.ircam.fr/equipes/salles/listen/) | 187 subjects | Free for research |
+| [LISTEN (IRCAM)](http://recherche.ircam.fr/equipes/salles/listen/) | 187 subjects | Free for research; older `.sofa` files may fail `libmysofa` validation (`err=10001`) unless converted to standard AES69 `SimpleFreeFieldHRIR` |
 | [SADIE II](https://www.york.ac.uk/sadie-project/database.html) | Binaural + ambisonics | CC BY 4.0 |
 
 Download a `.sofa` file and pass with `--sofa`.
