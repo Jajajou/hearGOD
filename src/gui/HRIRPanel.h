@@ -26,6 +26,7 @@ public:
 
     void showSOFAInfo(const juce::String& path, int measurementCount,
                       int irLength, int sampleRate);
+    void showLoading(const juce::String& fileName);
     void showError(const juce::String& msg);
     void setChannelMapping(const std::vector<ChannelMappingRow>& rows);
     void setNumChannels(int n);
