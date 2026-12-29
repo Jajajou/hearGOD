@@ -50,6 +50,7 @@ public:
     }
 
     // Loopback protection: block output if input and output share the same physical device.
+    void setConfiguredDeviceNames(const juce::String& inName, const juce::String& outName);
     void setLoopbackBlocked(bool blocked) noexcept {
         manualLoopbackBlocked_.store(blocked, std::memory_order_release);
     }
@@ -57,7 +58,9 @@ public:
         return manualLoopbackBlocked_.load(std::memory_order_acquire)
             || deviceLoopbackBlocked_.load(std::memory_order_acquire);
     }
-    static bool isLoopbackDevice(const juce::AudioIODevice* device);
+    static bool isLoopbackDevice(const juce::AudioIODevice* device,
+                                 const juce::String& inName = {},
+                                 const juce::String& outName = {});
 
     // Active device sample rate & change callback (dispatched on message thread if running).
     double currentSampleRate() const noexcept {
@@ -128,6 +131,9 @@ private:
     std::atomic<bool> swapLR_{false};
     std::atomic<bool> manualLoopbackBlocked_{false};
     std::atomic<bool> deviceLoopbackBlocked_{false};
+    bool              hasConfiguredDeviceNames_ = false;
+    juce::String      configuredInName_;
+    juce::String      configuredOutName_;
     std::atomic<double> currentSampleRate_{48000.0};
     std::shared_ptr<std::atomic<bool>> aliveFlag_;
 

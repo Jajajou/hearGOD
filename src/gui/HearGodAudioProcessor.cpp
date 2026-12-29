@@ -103,8 +103,26 @@ void HearGodAudioProcessor::pruneRetired()
     pruneRetiredLocked();
 }
 
-bool HearGodAudioProcessor::isLoopbackDevice(const juce::AudioIODevice* device)
+void HearGodAudioProcessor::setConfiguredDeviceNames(const juce::String& inName,
+                                                   const juce::String& outName)
 {
+    std::lock_guard<std::mutex> lock(controlMutex_);
+    configuredInName_         = inName.trim();
+    configuredOutName_        = outName.trim();
+    hasConfiguredDeviceNames_ = true;
+    deviceLoopbackBlocked_.store(
+        isSameAudioDeviceName(configuredInName_.toStdString(),
+                              configuredOutName_.toStdString()),
+        std::memory_order_release);
+}
+
+bool HearGodAudioProcessor::isLoopbackDevice(const juce::AudioIODevice* device,
+                                             const juce::String& inName,
+                                             const juce::String& outName)
+{
+    if (inName.isNotEmpty() || outName.isNotEmpty())
+        return isSameAudioDeviceName(inName.toStdString(), outName.toStdString());
+
     if (!device) return false;
 
     const int inBits  = device->getActiveInputChannels().countNumberOfSetBits();
@@ -116,7 +134,7 @@ bool HearGodAudioProcessor::isLoopbackDevice(const juce::AudioIODevice* device)
 
     const int sep = name.indexOf(", ");
     if (sep < 0) {
-        // JUCE CoreAudio opens a single physical device directly when input == output.
+        // Standalone fallback when caller did not provide separate configured names.
         return true;
     }
 
@@ -131,7 +149,17 @@ void HearGodAudioProcessor::audioDeviceAboutToStart(juce::AudioIODevice* device)
     metrics_.binauralPeakL.store(0.0f);
     metrics_.binauralPeakR.store(0.0f);
 
-    deviceLoopbackBlocked_.store(isLoopbackDevice(device), std::memory_order_release);
+    bool loopback = false;
+    {
+        std::lock_guard<std::mutex> lock(controlMutex_);
+        if (hasConfiguredDeviceNames_) {
+            loopback = isSameAudioDeviceName(configuredInName_.toStdString(),
+                                             configuredOutName_.toStdString());
+        } else {
+            loopback = isLoopbackDevice(device);
+        }
+    }
+    deviceLoopbackBlocked_.store(loopback, std::memory_order_release);
     limiter_.reset();
 
     if (device) {

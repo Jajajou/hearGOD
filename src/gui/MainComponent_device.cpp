@@ -18,6 +18,31 @@ static void selectComboByText(juce::ComboBox& combo, const juce::String& text)
     }
 }
 
+static void resolveActiveDeviceNames(juce::AudioDeviceManager& dm,
+                                     juce::String& outInName,
+                                     juce::String& outOutName)
+{
+    juce::AudioDeviceManager::AudioDeviceSetup setup;
+    dm.getAudioDeviceSetup(setup);
+    outInName  = setup.inputDeviceName.trim();
+    outOutName = setup.outputDeviceName.trim();
+
+    if (auto* type = dm.getCurrentDeviceTypeObject()) {
+        if (outInName.isEmpty() && setup.inputChannels.countNumberOfSetBits() > 0) {
+            const auto inNames = type->getDeviceNames(true);
+            const int defIdx   = type->getDefaultDeviceIndex(true);
+            if (defIdx >= 0 && defIdx < inNames.size())
+                outInName = inNames[defIdx].trim();
+        }
+        if (outOutName.isEmpty() && setup.outputChannels.countNumberOfSetBits() > 0) {
+            const auto outNames = type->getDeviceNames(false);
+            const int defIdx    = type->getDefaultDeviceIndex(false);
+            if (defIdx >= 0 && defIdx < outNames.size())
+                outOutName = outNames[defIdx].trim();
+        }
+    }
+}
+
 void MainComponent::setupDeviceManager()
 {
     juce::AudioDeviceManager::AudioDeviceSetup setup;
@@ -30,21 +55,23 @@ void MainComponent::setupDeviceManager()
     if (err.isNotEmpty())
         juce::Logger::writeToLog("AudioDeviceManager init: " + err);
 
+    juce::String resolvedIn, resolvedOut;
+    resolveActiveDeviceNames(deviceManager_, resolvedIn, resolvedOut);
+    processor_.setConfiguredDeviceNames(resolvedIn, resolvedOut);
+
     // Ear safety: never leave setup configured with input == output (loopback).
     deviceManager_.getAudioDeviceSetup(setup);
     auto* dev = deviceManager_.getCurrentAudioDevice();
-    if (isSameAudioDeviceName(setup.inputDeviceName.toStdString(),
-                              setup.outputDeviceName.toStdString())
-        || HearGodAudioProcessor::isLoopbackDevice(dev))
+    if (HearGodAudioProcessor::isLoopbackDevice(dev, resolvedIn, resolvedOut))
     {
         processor_.setLoopbackBlocked(true);
 
-        // Try to keep output device and switch input off, or pick a distinct output device.
+        // Try to keep input device and pick a distinct output device.
         if (auto* type = deviceManager_.getCurrentDeviceTypeObject()) {
             const auto outNames = type->getDeviceNames(false);
             juce::String altOut;
             for (const auto& candidate : outNames) {
-                if (!isSameAudioDeviceName(setup.inputDeviceName.toStdString(),
+                if (!isSameAudioDeviceName(resolvedIn.toStdString(),
                                            candidate.toStdString())) {
                     altOut = candidate;
                     break;
@@ -57,17 +84,21 @@ void MainComponent::setupDeviceManager()
                 setup.useDefaultInputChannels = false;
                 setup.inputChannels.clear();
             }
+            resolveActiveDeviceNames(deviceManager_, resolvedIn, resolvedOut);
+            processor_.setConfiguredDeviceNames(setup.inputDeviceName, setup.outputDeviceName);
             deviceManager_.setAudioDeviceSetup(setup, true);
         }
 
-        deviceManager_.getAudioDeviceSetup(setup);
-        const bool stillSame = isSameAudioDeviceName(setup.inputDeviceName.toStdString(),
-                                                     setup.outputDeviceName.toStdString())
-                            || HearGodAudioProcessor::isLoopbackDevice(deviceManager_.getCurrentAudioDevice());
+        resolveActiveDeviceNames(deviceManager_, resolvedIn, resolvedOut);
+        processor_.setConfiguredDeviceNames(resolvedIn, resolvedOut);
+        const bool stillSame = HearGodAudioProcessor::isLoopbackDevice(
+            deviceManager_.getCurrentAudioDevice(), resolvedIn, resolvedOut);
         processor_.setLoopbackBlocked(stillSame);
-        logPanel_.log("BLOCKED loopback device configuration at startup", LogPanel::Level::Error);
-        statusBar_.setText("BLOCKED: Input and output cannot be the same device",
-                           juce::dontSendNotification);
+        if (stillSame) {
+            logPanel_.log("BLOCKED loopback device configuration at startup", LogPanel::Level::Error);
+            statusBar_.setText("BLOCKED: Input and output cannot be the same device",
+                               juce::dontSendNotification);
+        }
     } else {
         processor_.setLoopbackBlocked(false);
     }
@@ -152,22 +183,27 @@ void MainComponent::applyDeviceSelection()
     setup.useDefaultInputChannels  = true;
     setup.useDefaultOutputChannels = true;
 
+    processor_.setConfiguredDeviceNames(targetIn, targetOut);
     const juce::String err = deviceManager_.setAudioDeviceSetup(setup, true);
     if (err.isNotEmpty()) {
         statusBar_.setText("Device error: " + err, juce::dontSendNotification);
         logPanel_.log("Device error: " + err, LogPanel::Level::Error);
     } else {
         refreshInputChannelLayout();
-        const bool isLoopback = HearGodAudioProcessor::isLoopbackDevice(deviceManager_.getCurrentAudioDevice());
+        juce::String resolvedIn, resolvedOut;
+        resolveActiveDeviceNames(deviceManager_, resolvedIn, resolvedOut);
+        processor_.setConfiguredDeviceNames(resolvedIn, resolvedOut);
+        const bool isLoopback = HearGodAudioProcessor::isLoopbackDevice(
+            deviceManager_.getCurrentAudioDevice(), resolvedIn, resolvedOut);
         processor_.setLoopbackBlocked(isLoopback);
         if (isLoopback) {
             const juce::String msg = "BLOCKED: Full-duplex loopback device muted";
             statusBar_.setText(msg, juce::dontSendNotification);
             logPanel_.log(msg, LogPanel::Level::Error);
         } else {
-            statusBar_.setText("IN: " + setup.inputDeviceName + "   OUT: " + setup.outputDeviceName,
+            statusBar_.setText("IN: " + resolvedIn + "   OUT: " + resolvedOut,
                                juce::dontSendNotification);
-            logPanel_.log("Device -> IN: " + setup.inputDeviceName + "  OUT: " + setup.outputDeviceName);
+            logPanel_.log("Device -> IN: " + resolvedIn + "  OUT: " + resolvedOut);
 
             if (!restoringState_
                 && setup.outputDeviceName.isNotEmpty()
@@ -208,16 +244,20 @@ void MainComponent::changeListenerCallback(juce::ChangeBroadcaster*)
     selectComboByText(inputDeviceCombo_,  prevIn);
     selectComboByText(outputDeviceCombo_, prevOut);
 
+    juce::String resolvedIn, resolvedOut;
+    resolveActiveDeviceNames(deviceManager_, resolvedIn, resolvedOut);
+    processor_.setConfiguredDeviceNames(resolvedIn, resolvedOut);
+
     juce::AudioDeviceManager::AudioDeviceSetup setup;
     deviceManager_.getAudioDeviceSetup(setup);
-    if (isSameAudioDeviceName(setup.inputDeviceName.toStdString(),
-                              setup.outputDeviceName.toStdString())
-        || HearGodAudioProcessor::isLoopbackDevice(deviceManager_.getCurrentAudioDevice()))
+    if (HearGodAudioProcessor::isLoopbackDevice(
+            deviceManager_.getCurrentAudioDevice(), resolvedIn, resolvedOut))
     {
         processor_.setLoopbackBlocked(true);
         setup.inputDeviceName = {};
         setup.useDefaultInputChannels = false;
         setup.inputChannels.clear();
+        processor_.setConfiguredDeviceNames("", resolvedOut);
         deviceManager_.setAudioDeviceSetup(setup, true);
         populateDeviceCombos();
 
