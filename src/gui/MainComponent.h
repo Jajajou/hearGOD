@@ -92,7 +92,11 @@ private:
     std::unique_ptr<TrackingController> trackingCtl_;
     juce::TextButton                    headTrackBtn_;
 
-    int           lastXruns_      = 0;
+    int           lastXruns_           = 0;
+    int           lastDisplayedXruns_  = -1;
+    double        lastDisplayedSr_     = -1.0;
+    int           lastDisplayedFrames_ = -1;
+    juce::String  lastHeadTrackText_;
     juce::String  lastSofaPath_;
     juce::String  lastEqPath_;
     juce::String  lastRawFRPath_;
