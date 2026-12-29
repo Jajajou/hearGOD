@@ -1,6 +1,8 @@
 #pragma once
 #include <juce_gui_basics/juce_gui_basics.h>
+#include "hearGOD/speaker_radar.h"
 #include "hearGOD/types.h"
+#include <array>
 #include <functional>
 #include <vector>
 
@@ -14,12 +16,11 @@ struct ChannelMappingRow {
     bool  isLFE = false;
 };
 
-// Left panel: HRIR/SOFA section + channel mapping list + master gain knob.
+// Side-deck spatial card: SOFA loader/info + live interactive top-down 16-speaker radar.
 class HRIRPanel : public juce::Component
 {
 public:
     std::function<void(const juce::File&)> onSofaLoaded;
-    std::function<void(float dB)>          onMasterGainChanged;
 
     HRIRPanel();
     ~HRIRPanel() override = default;
@@ -31,37 +32,39 @@ public:
     void setChannelLayout(const ChannelMap& map, int activeChannels);
     void setChannelMapping(const std::vector<ChannelMappingRow>& rows);
     void setNumChannels(int n);
-    void setMasterGain(float db);
     void setStereoMode(bool isStereo);
+
+    // Feed live per-slot input peak (linear) and advance smoothed glow at 30 Hz.
+    void setInputPeak(int slot, float linear) noexcept;
+    void tickPeaks();
 
     void paint(juce::Graphics& g) override;
     void resized() override;
+    void mouseDown(const juce::MouseEvent& e) override;
 
 private:
-    // SOFA section
     juce::TextButton browseBtn_;
     juce::Label      sofaNameLabel_;
     juce::Label      sofaMetaLabel_;
     juce::Label      sofaStatusLabel_;
+    juce::Label      selectedSpeakerLabel_;
 
-    // Channel mapping list (drawn manually in paint)
     std::vector<ChannelMappingRow> rows_;
-    int  numChannels_ = 16;
-    bool stereoMode_  = false;
+    std::array<float, MAX_CHANNELS> rawPeaks_{};
+    std::array<float, MAX_CHANNELS> glow_{};
+    std::vector<juce::Point<float>> nodeCenters_;
+    int  numChannels_  = 16;
+    bool stereoMode_   = false;
+    int  selectedSlot_ = -1;
 
-    // Master gain
-    juce::Slider masterGainSlider_;
-    juce::Label  masterGainValueLabel_;
-    juce::Label  masterGainTitleLabel_;
+    juce::Font titleFont_;
+    juce::Font tagFont_;
 
     std::unique_ptr<juce::FileChooser> fileChooser_;
 
     void openFilePicker();
     void styleLabel(juce::Label& l, juce::Colour c, float sz, bool bold = false);
-
-    static constexpr float kSofaH   = 88.0f;
-    static constexpr float kRowH    = 22.0f;
-    static constexpr float kGainH   = 90.0f;
+    void updateSelectedReadout();
 };
 
 } // namespace hearGOD

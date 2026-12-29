@@ -4,17 +4,17 @@
 
 namespace hearGOD {
 
-static constexpr uint32_t kBg       = 0xFF141418;
-static constexpr uint32_t kBorder   = 0xFF2A2A35;
-static constexpr uint32_t kMuted    = 0xFF71717A;
+static constexpr uint32_t kBg       = 0xFF1A1D26;
+static constexpr uint32_t kBorder   = 0xFF272B38;
+static constexpr uint32_t kMuted    = 0xFF8A94A6;
 static constexpr uint32_t kGreen    = 0xFF22C55E;
 static constexpr uint32_t kAmber    = 0xFFF59E0B;
 static constexpr uint32_t kRed      = 0xFFEF4444;
-static constexpr uint32_t kLFE      = 0xFF8B5CF6; // purple for LFE
+static constexpr uint32_t kLFE      = 0xFF8B5CF6;
 
 MultiChannelMeter::MultiChannelMeter()
-    : sectionFont_(juce::FontOptions{}.withHeight(9.5f).withStyle("Bold"))
-    , meterFont_(juce::FontOptions{}.withHeight(9.5f))
+    : sectionFont_(juce::FontOptions{}.withHeight(11.5f).withStyle("Bold"))
+    , meterFont_(juce::FontOptions{}.withHeight(11.5f))
 {
     setOpaque(true);
 }
@@ -37,6 +37,15 @@ void MultiChannelMeter::setChannelLayout(const ChannelMap& map, int n)
     repaint();
 }
 
+void MultiChannelMeter::setCompactStereoOnly(bool compact)
+{
+    if (compactStereoOnly_ != compact) {
+        compactStereoOnly_ = compact;
+        staticBgDirty_ = true;
+        repaint();
+    }
+}
+
 void MultiChannelMeter::setInputPeak(int ch, float linear)
 {
     if (ch >= 0 && ch < MAX_CHANNELS)
@@ -57,11 +66,13 @@ void MultiChannelMeter::resized()
 void MultiChannelMeter::tick()
 {
     bool changed = false;
-    for (int i = 0; i < numChannels_; ++i) {
-        const auto idx = static_cast<size_t>(i);
-        const float incoming = inputs_[idx].peak.load(std::memory_order_relaxed);
-        changed |= updateMeterChannel(inputs_[idx].state, incoming,
-                                      kDecayPerFrame, kHoldFrames);
+    if (!compactStereoOnly_) {
+        for (int i = 0; i < numChannels_; ++i) {
+            const auto idx = static_cast<size_t>(i);
+            const float incoming = inputs_[idx].peak.load(std::memory_order_relaxed);
+            changed |= updateMeterChannel(inputs_[idx].state, incoming,
+                                          kDecayPerFrame, kHoldFrames);
+        }
     }
     changed |= updateMeterChannel(binauralL_.state,
                                   binauralL_.peak.load(std::memory_order_relaxed),
@@ -157,44 +168,42 @@ void MultiChannelMeter::rebuildStaticCache(int w, int h, float scale)
     auto drawSection = [&](const char* title, float& yPos) {
         g.setColour(juce::Colour(kMuted));
         g.setFont(sectionFont_);
-        g.drawText(title, 0, static_cast<int>(yPos), w, 12,
+        g.drawText(title, 0, static_cast<int>(yPos), w, 15,
                    juce::Justification::centredLeft, false);
-        yPos += 14.0f;
+        yPos += 17.0f;
     };
 
     auto drawBarFrame = [&](float yPos) {
         if (barW <= 0.0f) return;
-        g.setColour(juce::Colour(0xFF1C1C23));
+        g.setColour(juce::Colour(0xFF101218));
         g.fillRect(barX, yPos, barW, kBarH);
         g.setColour(juce::Colour(kBorder));
         g.drawRect(barX, yPos, barW, kBarH, 1.0f);
     };
 
-    float y = 8.0f;
+    float y = 2.0f;
 
-    // ── LEVELS section ─────────────────────────────────────────────────────
-    drawSection("LEVELS", y);
-    g.setFont(meterFont_);
+    if (!compactStereoOnly_) {
+        drawSection("INPUT CHANNELS", y);
+        g.setFont(meterFont_);
 
-    for (int i = 0; i < numChannels_; ++i) {
-        const auto idx = static_cast<size_t>(i);
-        const Channel ch = channelMap_[idx];
-        const auto& info = speakerInfo(ch);
-        const bool isLFE = info.isLFE;
-        const char* tag = (ch == Channel::INVALID) ? "?" : info.tag;
+        for (int i = 0; i < numChannels_; ++i) {
+            const auto idx = static_cast<size_t>(i);
+            const Channel ch = channelMap_[idx];
+            const auto& info = speakerInfo(ch);
+            const char* tag = (ch == Channel::INVALID) ? "?" : info.tag;
 
-        g.setColour(isLFE ? juce::Colour(kLFE) : juce::Colour(kMuted));
-        g.drawText(tag, 0, static_cast<int>(y),
-                   static_cast<int>(kTagW), static_cast<int>(kBarH),
-                   juce::Justification::centredRight, false);
-        drawBarFrame(y);
-        y += kBarH + kGap;
+            g.setColour(info.isLFE ? juce::Colour(kLFE) : juce::Colour(kMuted));
+            g.drawText(tag, 0, static_cast<int>(y),
+                       static_cast<int>(kTagW), static_cast<int>(kBarH),
+                       juce::Justification::centredRight, false);
+            drawBarFrame(y);
+            y += kBarH + kGap;
+        }
+        y += kSectionGap;
     }
 
-    y += kSectionGap;
-
-    // ── BINAURAL OUT section ───────────────────────────────────────────────
-    drawSection("BINAURAL OUT", y);
+    drawSection("HEADPHONE OUTPUT", y);
     g.setFont(meterFont_);
 
     for (const char* label : { "L", "R" }) {
@@ -246,12 +255,12 @@ void MultiChannelMeter::drawDynamicRow(juce::Graphics& g, float y,
         if (ch.state.hold > 0.001f) {
             const float holdX = static_cast<float>(innerX) +
                                 linearToNorm(ch.state.hold) * static_cast<float>(innerW);
-            g.setColour(juce::Colours::white.withAlpha(0.7f));
+            g.setColour(juce::Colours::white.withAlpha(0.75f));
             g.fillRect(holdX, static_cast<float>(innerY), 1.5f, static_cast<float>(innerH));
         }
     }
 
-    const int dbX = barX + barW + 3;
+    const int dbX = barX + barW + 4;
     const int dbW = static_cast<int>(kDbW);
     const int dbH = static_cast<int>(kBarH);
 
@@ -304,14 +313,16 @@ void MultiChannelMeter::paint(juce::Graphics& g)
     const int barX = static_cast<int>(kTagW + 4.0f);
     const int barW = std::max(0, w - barX - static_cast<int>(kDbW) - 6);
 
-    float y = 8.0f + 14.0f;
-    for (int i = 0; i < numChannels_; ++i) {
-        const auto idx = static_cast<size_t>(i);
-        drawDynamicRow(g, y, barX, barW, inputs_[idx], inputDbCache_[idx], false, scale);
-        y += kBarH + kGap;
+    float y = 2.0f + 17.0f;
+    if (!compactStereoOnly_) {
+        for (int i = 0; i < numChannels_; ++i) {
+            const auto idx = static_cast<size_t>(i);
+            drawDynamicRow(g, y, barX, barW, inputs_[idx], inputDbCache_[idx], false, scale);
+            y += kBarH + kGap;
+        }
+        y += kSectionGap + 17.0f;
     }
 
-    y += kSectionGap + 14.0f;
     drawDynamicRow(g, y, barX, barW, binauralL_, binLDbCache_, true, scale);
     y += kBarH + kGap;
     drawDynamicRow(g, y, barX, barW, binauralR_, binRDbCache_, true, scale);

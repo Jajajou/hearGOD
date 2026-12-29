@@ -135,6 +135,7 @@ if(BUILD_TESTING)
         tests/test_xrun_tracker.cpp
         tests/test_daily_driver.cpp
         tests/test_autoeq.cpp
+        tests/test_ui_redesign.cpp
         src/gui/HearGodAudioProcessor.cpp
         src/gui/LaunchAgentHelper.cpp
     )

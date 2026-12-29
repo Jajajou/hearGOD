@@ -102,7 +102,7 @@ void MainComponent::selectEQProfile(int idx)
     }
 
     // Restore norm freq + offset
-    if (p.normFreqIdx >= 1 && p.normFreqIdx <= 6) {
+    if (p.normFreqIdx >= 1 && p.normFreqIdx <= 7) {
         normFreqCombo_.setSelectedId(p.normFreqIdx, juce::sendNotification);
     }
     rawFROffsetSlider_.setValue(p.rawFROffset, juce::sendNotification);
@@ -148,7 +148,7 @@ void MainComponent::restoreProfiles()
         p.rawFRPath   = props_->getValue(pre + "rawFRPath");
         p.targetPath  = props_->getValue(pre + "targetPath");
         p.rawFROffset = (float)props_->getDoubleValue(pre + "rawFROffset", 0.0);
-        p.normFreqIdx = props_->getIntValue(pre + "normFreqIdx", 4);
+        p.normFreqIdx = props_->getIntValue(pre + "normFreqIdx", 7);
         if (p.name.isNotEmpty()) {
             eqProfiles_.add(p);
             eqProfileCombo_.addItem(p.name, i + 1);

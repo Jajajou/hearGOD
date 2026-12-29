@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>hearGOD Redesign — Hướng A: Studio Radar</title>
+<style>
+  :root {
+    --bg: #0c0d10;
+    --surface: #14161c;
+    --elevated: #1c1f28;
+    --border: #2a2e3b;
+    --text: #eef0f6;
+    --muted: #8b92a5;
+    --accent: #7c5cbf;
+    --accent-soft: rgba(124, 92, 191, 0.16);
+    --cyan: #22d3ee;
+    --green: #22c55e;
+    --amber: #f59e0b;
+    --red: #ef4444;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #07080a;
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", sans-serif;
+    font-size: 13px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 20px;
+    gap: 14px;
+  }
+  .banner {
+    width: 1100px;
+    max-width: 100%;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: #171923;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 16px;
+    color: var(--muted);
+  }
+  .banner strong { color: var(--text); }
+  .app {
+    width: 1100px;
+    height: 680px;
+    max-width: 100%;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+    display: grid;
+    grid-template-rows: 58px 1fr 30px;
+    box-shadow: 0 24px 60px rgba(0,0,0,0.6);
+  }
+  header {
+    background: var(--surface);
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 16px;
+    gap: 12px;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .logo {
+    width: 30px; height: 30px; border-radius: 8px;
+    background: linear-gradient(135deg, #8b5cf6, #4c1d95);
+    display: grid; place-items: center; font-weight: 800; font-size: 14px;
+  }
+  .brand-name { font-weight: 700; font-size: 15px; letter-spacing: -0.01em; }
+  .version { font-size: 11px; color: var(--muted); background: var(--elevated); padding: 2px 7px; border-radius: 99px; }
+  .devices { display: flex; align-items: center; gap: 8px; }
+  .select {
+    background: var(--elevated); border: 1px solid var(--border); color: var(--text);
+    border-radius: 7px; padding: 6px 10px; font-size: 12px; min-width: 175px;
+  }
+  .arrow { color: var(--muted); font-size: 12px; }
+  .header-actions { display: flex; align-items: center; gap: 8px; }
+  .pill-btn {
+    border: 1px solid var(--border); background: var(--elevated); color: var(--text);
+    padding: 6px 12px; border-radius: 7px; font-size: 12px; font-weight: 600; cursor: pointer;
+  }
+  .pill-btn.active { background: var(--accent); border-color: var(--accent); }
+  .pill-btn.ab { background: #1e293b; border-color: #38bdf8; color: #7dd3fc; }
+
+  main {
+    display: grid;
+    grid-template-columns: 270px 1fr 165px;
+    min-height: 0;
+  }
+  .left-col, .right-col {
+    background: var(--surface);
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .left-col { border-right: 1px solid var(--border); }
+  .right-col { border-left: 1px solid var(--border); }
+  .sec-title {
+    font-size: 11px; font-weight: 700; letter-spacing: 0.06em;
+    color: var(--muted); text-transform: uppercase;
+  }
+  .sofa-card {
+    background: var(--elevated);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 10px 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .sofa-row { display: flex; justify-content: space-between; align-items: center; }
+  .sofa-name { font-weight: 600; font-size: 13px; }
+  .sofa-meta { font-size: 11.5px; color: var(--muted); }
+  .badge-ok { color: var(--green); font-size: 11px; font-weight: 600; }
+
+  /* Top-down speaker radar */
+  .radar-wrap {
+    flex: 1;
+    background: #101217;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 10px;
+    position: relative;
+  }
+  .radar-legend {
+    display: flex; gap: 12px; font-size: 11px; color: var(--muted); margin-top: 6px;
+  }
+  .dot-ear { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--green); margin-right: 4px; }
+  .dot-top { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--cyan); margin-right: 4px; }
+
+  .gain-box {
+    background: var(--elevated);
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    padding: 10px 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .gain-val { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; }
+  input[type=range] { accent-color: var(--accent); width: 120px; }
+
+  /* Centre EQ */
+  .centre-col {
+    padding: 14px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+  }
+  .toolbar-primary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .profile-group { display: flex; align-items: center; gap: 6px; flex: 1; }
+  .profile-select {
+    background: var(--elevated); border: 1px solid var(--border); color: var(--text);
+    border-radius: 8px; padding: 7px 12px; font-size: 13px; font-weight: 600; flex: 1; max-width: 280px;
+  }
+  .btn-primary {
+    background: var(--accent); border: none; color: #fff;
+    padding: 7px 14px; border-radius: 8px; font-size: 12.5px; font-weight: 600; cursor: pointer;
+  }
+  .toolbar-secondary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .link-btns { display: flex; gap: 6px; }
+  .mini-btn {
+    background: transparent; border: 1px solid var(--border); color: var(--muted);
+    padding: 4px 9px; border-radius: 6px; font-size: 11.5px; cursor: pointer;
+  }
+  .mini-btn:hover { color: var(--text); border-color: #4b5267; }
+  .graph-box {
+    flex: 1;
+    background: #101116;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+  }
+  svg.graph { width: 100%; height: 100%; }
+
+  /* Right meters */
+  .meter-list { display: flex; flex-direction: column; gap: 5px; flex: 1; }
+  .m-row { display: grid; grid-template-columns: 28px 1fr 34px; align-items: center; gap: 6px; font-size: 11px; }
+  .m-tag { color: var(--muted); text-align: right; font-weight: 600; }
+  .m-bar-bg { height: 8px; background: #1e2029; border-radius: 4px; overflow: hidden; }
+  .m-bar { height: 100%; border-radius: 4px; background: linear-gradient(90deg, var(--green), var(--amber)); }
+  .m-db { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 10.5px; }
+  .diag-box { border-top: 1px solid var(--border); padding-top: 8px; font-size: 11.5px; display: flex; flex-direction: column; gap: 4px; }
+
+  footer {
+    background: var(--surface);
+    border-top: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 16px;
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+</style>
+</head>
+<body>
+<div class="banner">
+  <div><strong>Hướng A — Studio Radar (3 cột cân đối)</strong> · Thay bảng 16 dòng tĩnh bằng sơ đồ đầu người nhìn từ trên, tách rõ nút dùng mỗi ngày vs nút cài đặt 1 lần, chữ 12–13 px.</div>
+  <div>Mục 7 (#10) — Mẫu HTML chọn trước khi viết C++</div>
+</div>
+
+<div class="app">
+  <header>
+    <div class="brand">
+      <div class="logo">hG</div>
+      <span class="brand-name">hearGOD</span>
+      <span class="version">v0.3.0</span>
+    </div>
+    <div class="devices">
+      <div class="select">IN: BlackHole 16ch (9.1.6)</div>
+      <span class="arrow">→</span>
+      <div class="select">OUT: External Headphones</div>
+    </div>
+    <div class="header-actions">
+      <button class="pill-btn active" onclick="this.classList.toggle('active')">Binaural 9.1.6</button>
+      <button class="pill-btn ab" id="abBtn" onclick="toggleAB()">A/B: EQ A (0.0 dB)</button>
+      <button class="pill-btn" onclick="this.classList.toggle('active')">L/R Swap</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="left-col">
+      <div class="sec-title">Không gian loa &amp; HRIR</div>
+      <div class="sofa-card">
+        <div class="sofa-row">
+          <span class="sofa-name">dtf_nh1230.sofa</span>
+          <button class="mini-btn">Đổi...</button>
+        </div>
+        <div class="sofa-meta">1550 góc · 256-tap · 48 kHz</div>
+        <div class="badge-ok">● Đang chạy (Atmos 9.1.6)</div>
+      </div>
+
+      <div class="radar-wrap">
+        <svg viewBox="0 0 220 230" width="220" height="230" id="radarSvg"></svg>
+        <div class="radar-legend">
+          <span><span class="dot-ear"></span>Ngang tai (10)</span>
+          <span><span class="dot-top"></span>Trên cao (6)</span>
+        </div>
+      </div>
+
+      <div class="gain-box">
+        <div>
+          <div class="sec-title">Master Gain</div>
+          <div class="gain-val" id="gainVal">-9.5 dB</div>
+        </div>
+        <input type="range" min="-30" max="0" step="0.5" value="-9.5"
+               oninput="document.getElementById('gainVal').textContent=parseFloat(this.value).toFixed(1)+' dB'">
+      </div>
+    </section>
+
+    <section class="centre-col">
+      <div class="toolbar-primary">
+        <div class="profile-group">
+          <select class="profile-select">
+            <option>HIFIMAN HE400SE (10 Filters)</option>
+            <option>Moondrop Chu II</option>
+            <option>Kastor Pro</option>
+          </select>
+          <button class="btn-primary">Tính EQ tự động</button>
+        </div>
+        <span class="badge-ok">10 filters · Preamp -6.1 dB · Đỉnh ≤ 0 dBFS</span>
+      </div>
+
+      <div class="toolbar-secondary">
+        <span>Tự khớp biên độ 300 Hz – 3 kHz · Phổ phân giải cao dưới 200 Hz</span>
+        <div class="link-btns">
+          <button class="mini-btn">Raw FR...</button>
+          <button class="mini-btn">Target...</button>
+          <button class="mini-btn">Load EQ...</button>
+          <button class="mini-btn">Lưu</button>
+        </div>
+      </div>
+
+      <div class="graph-box">
+        <svg class="graph" viewBox="0 0 600 420" preserveAspectRatio="none">
+          <!-- Grid -->
+          <g stroke="#222531" stroke-width="1">
+            <line x1="0" y1="70" x2="600" y2="70"/><line x1="0" y1="140" x2="600" y2="140"/>
+            <line x1="0" y1="210" x2="600" y2="210" stroke="#3b4054"/>
+            <line x1="0" y1="280" x2="600" y2="280"/><line x1="0" y1="350" x2="600" y2="350"/>
+            <line x1="140" y1="0" x2="140" y2="420"/><line x1="340" y1="0" x2="340" y2="420"/><line x1="510" y1="0" x2="510" y2="420"/>
+          </g>
+          <!-- Target curve -->
+          <path d="M 0 180 C 90 175, 160 210, 260 210 C 370 210, 440 165, 520 195 L 600 225"
+                fill="none" stroke="#e2e8f0" stroke-width="2" stroke-opacity="0.65"/>
+          <!-- Raw FR -->
+          <path d="M 0 235 C 90 230, 170 215, 250 205 C 330 220, 410 135, 480 140 C 530 165, 565 200, 600 245"
+                fill="none" stroke="#22d3ee" stroke-width="2" stroke-opacity="0.85"/>
+          <!-- Raw + EQ Result -->
+          <path d="M 0 182 C 95 178, 165 208, 260 210 C 365 210, 442 167, 520 196 L 600 224"
+                fill="none" stroke="#a78bfa" stroke-width="2.5"/>
+          <!-- Spectrum fill -->
+          <path d="M 0 420 L 0 290 C 80 265, 160 295, 250 315 C 340 330, 430 350, 520 385 L 600 410 L 600 420 Z"
+                fill="rgba(77, 255, 179, 0.14)" stroke="rgba(77, 255, 179, 0.65)" stroke-width="1.5"/>
+          <g fill="#8b92a5" font-size="11">
+            <text x="8" y="20">Raw FR (Cyan) · Target (White) · Raw + EQ (Purple) · Phổ (-90..0 dBFS)</text>
+            <text x="132" y="410">100 Hz</text><text x="332" y="410">1 kHz</text><text x="502" y="410">10 kHz</text>
+            <text x="565" y="144">+10</text><text x="572" y="214">0</text><text x="565" y="284">-10</text>
+          </g>
+        </svg>
+      </div>
+    </section>
+
+    <section class="right-col">
+      <div class="sec-title">Mức tín hiệu</div>
+      <div class="meter-list" id="meters"></div>
+      <div class="diag-box">
+        <div style="color:var(--green); font-weight:600;">Xruns: 0</div>
+        <div style="color:var(--muted);">5.3 ms · 256 frames · 48 kHz</div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <span>Đang phát Atmos 9.1.6 → External Headphones (EQ tự động nhớ theo tai nghe)</span>
+    <span>Menu bar đang chạy · Nhấn Logs để xem chi tiết</span>
+  </footer>
+</div>
+
+<script>
+const speakers = [
+  {tag:'FL', az:30, el:0, lvl:0.82}, {tag:'FR', az:-30, el:0, lvl:0.80},
+  {tag:'FC', az:0, el:0, lvl:0.65},  {tag:'LFE', az:0, el:-1, lvl:0.75},
+  {tag:'SL', az:90, el:0, lvl:0.55}, {tag:'SR', az:-90, el:0, lvl:0.52},
+  {tag:'BL', az:135, el:0, lvl:0.42},{tag:'BR', az:-135, el:0, lvl:0.40},
+  {tag:'LW', az:60, el:0, lvl:0.48}, {tag:'RW', az:-60, el:0, lvl:0.46},
+  {tag:'TFL',az:45, el:45, lvl:0.38},{tag:'TFR',az:-45, el:45, lvl:0.36},
+  {tag:'TSL',az:90, el:45, lvl:0.30},{tag:'TSR',az:-90, el:45, lvl:0.28},
+  {tag:'TBL',az:135,el:45, lvl:0.22},{tag:'TBR',az:-135,el:45, lvl:0.20}
+];
+
+const svg = document.getElementById('radarSvg');
+svg.innerHTML = `
+  <circle cx="110" cy="115" r="88" fill="none" stroke="#242836" stroke-dasharray="3 3"/>
+  <circle cx="110" cy="115" r="56" fill="none" stroke="#242836"/>
+  <circle cx="110" cy="115" r="16" fill="#1c1f28" stroke="#475569" stroke-width="1.5"/>
+  <polygon points="104,99 110,91 116,99" fill="#94a3b8"/>
+`;
+speakers.forEach(s => {
+  if (s.el < 0) {
+    svg.innerHTML += `<circle cx="110" cy="140" r="8" fill="#8b5cf6" fill-opacity="0.7"/>
+      <text x="110" y="156" text-anchor="middle" fill="#c4b5fd" font-size="9">LFE</text>`;
+    return;
+  }
+  const r = s.el > 0 ? 56 : 88;
+  const rad = -s.az * Math.PI / 180;
+  const x = 110 + r * Math.sin(rad);
+  const y = 115 - r * Math.cos(rad);
+  const col = s.el > 0 ? '#22d3ee' : '#22c55e';
+  svg.innerHTML += `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${7 + s.lvl*4}" fill="${col}" fill-opacity="${0.35 + s.lvl*0.55}" stroke="${col}"/>
+    <text x="${x.toFixed(1)}" y="${(y+3).toFixed(1)}" text-anchor="middle" fill="#f8fafc" font-size="8.5" font-weight="700">${s.tag}</text>`;
+});
+
+const meters = document.getElementById('meters');
+speakers.slice(0, 12).forEach(s => {
+  const db = (-60 + s.lvl * 55).toFixed(1);
+  meters.innerHTML += `<div class="m-row">
+    <span class="m-tag">${s.tag}</span>
+    <div class="m-bar-bg"><div class="m-bar" style="width:${(s.lvl*100).toFixed(0)}%"></div></div>
+    <span class="m-db">${db}</span>
+  </div>`;
+});
+
+let abState = 0;
+function toggleAB() {
+  abState = (abState + 1) % 3;
+  const labels = ['A/B: EQ A (0.0 dB)', 'A/B: EQ B (+1.4 dB)', 'A/B: Bypass (+3.2 dB)'];
+  document.getElementById('abBtn').textContent = labels[abState];
+}
+</script>
+</body>
+</html>

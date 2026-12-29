@@ -1,15 +1,17 @@
 #include "MainComponent.h"
 #include "WindowVisibility.h"
+#include <algorithm>
 #include <cmath>
 
 namespace hearGOD {
 
-static constexpr uint32_t kBg      = 0xFF0D0D0F;
-static constexpr uint32_t kSurface = 0xFF141418;
-static constexpr uint32_t kBorder  = 0xFF2A2A35;
-static constexpr uint32_t kAccent  = 0xFF7C5CBF;
-static constexpr uint32_t kText    = 0xFFE4E4E7;
-static constexpr uint32_t kMuted   = 0xFF71717A;
+static constexpr uint32_t kBg      = 0xFF0B0C0F;
+static constexpr uint32_t kSurface = 0xFF13151B;
+static constexpr uint32_t kCard    = 0xFF1A1D26;
+static constexpr uint32_t kBorder  = 0xFF272B38;
+static constexpr uint32_t kAccent  = 0xFF6D4AFF;
+static constexpr uint32_t kText    = 0xFFF1F5F9;
+static constexpr uint32_t kMuted   = 0xFF8A94A6;
 static constexpr uint32_t kGreen   = 0xFF22C55E;
 static constexpr uint32_t kRed     = 0xFFEF4444;
 
@@ -60,24 +62,25 @@ void MainComponent::timerCallback()
         lastXruns_ = xruns;
     }
 
-    // Keep audio head-tracking rotation running even when the window is hidden.
     if (trackingCtl_)
         trackingCtl_->update();
 
-    // Skip all GUI updates, FFT spectrum, and meter smoothing/repaints when hidden/minimized/occluded.
     if (isWindowOccluded(this)) {
         eqGraph_.drainStaleSamples();
         return;
     }
 
-    // Feed per-channel peaks to multi-meter and advance 30 Hz ballistics.
-    for (int i = 0; i < MAX_CHANNELS; ++i)
-        multiMeter_.setInputPeak(i, m.inputPeak[static_cast<size_t>(i)].load(std::memory_order_relaxed));
+    for (int i = 0; i < MAX_CHANNELS; ++i) {
+        const float pk = m.inputPeak[static_cast<size_t>(i)].load(std::memory_order_relaxed);
+        multiMeter_.setInputPeak(i, pk);
+        hrirPanel_.setInputPeak(i, pk);
+    }
 
     multiMeter_.setBinauralPeak(
         m.binauralPeakL.load(std::memory_order_relaxed),
         m.binauralPeakR.load(std::memory_order_relaxed));
     multiMeter_.tick();
+    hrirPanel_.tickPeaks();
 
     eqGraph_.updateSpectrumIfReady();
 
@@ -93,8 +96,8 @@ void MainComponent::timerCallback()
         const int    frames = processor_.config().bufferFrames;
         if (std::abs(sr - lastDisplayedSr_) > 0.1 || frames != lastDisplayedFrames_) {
             const double latMs = sr > 0.0 ? (frames / sr) * 1000.0 : 0.0;
-            latencyLabel_.setText(juce::String(latMs, 1) + " ms  |  "
-                                  + juce::String(frames) + " frames  |  "
+            latencyLabel_.setText(juce::String(latMs, 1) + " ms · "
+                                  + juce::String(frames) + " f · "
                                   + juce::String(static_cast<int>(sr)) + " Hz",
                                   juce::dontSendNotification);
             lastDisplayedSr_     = sr;
@@ -102,7 +105,6 @@ void MainComponent::timerCallback()
         }
     }
 
-    // Head tracking UI readout (only update button text when it changes)
     if (trackingCtl_) {
         juce::String htText;
         if (headTracker_.isReceiving()) {
@@ -145,82 +147,122 @@ void MainComponent::mouseUp(const juce::MouseEvent& event)
 void MainComponent::resized()
 {
     auto area = getLocalBounds();
+    const int W = area.getWidth();
 
-    // Header
+    // ── Header: Logo | Hero Daily Controls | Master Gain ─────────────────
     auto header = area.removeFromTop(kHeaderH);
-    headTrackBtn_.setBounds(header.removeFromRight(100).reduced(8, 12));
-    swapLRBtn_.setBounds(header.removeFromRight(90).reduced(8, 12));
-    modeBtn_.setBounds(header.removeFromRight(110).reduced(8, 12));
-    // Device combos — sit right of logo (logo+version occupies ~200px)
-    header.removeFromLeft(200); // skip logo area
-    auto combosArea = header.reduced(0, 10);
-    inputDeviceCombo_.setBounds(combosArea.removeFromLeft(190));
-    combosArea.removeFromLeft(8);
-    outputDeviceCombo_.setBounds(combosArea.removeFromLeft(190));
+    const int logoW = (W < 840) ? 132 : 168;
+    const int gainAreaW = (W < 840) ? 160 : 210;
 
-    // Log panel (above status bar when visible)
+    auto headerWork = header;
+    headerWork.removeFromLeft(logoW);
+    auto gainBox = headerWork.removeFromRight(gainAreaW).reduced(10, 14);
+    masterGainValueLabel_.setBounds(gainBox.removeFromRight(56));
+    masterGainSlider_.setBounds(gainBox);
+
+    heroDeckBounds_ = headerWork.reduced(6, 10);
+    auto hero = heroDeckBounds_.reduced(6, 4);
+    const int calcW = (W < 840) ? 68 : 82;
+    const int abW   = (W < 840) ? 54 : 68;
+    const int modeW = (W < 840) ? 84 : 104;
+    calcEqBtn_.setBounds(hero.removeFromRight(calcW));
+    hero.removeFromRight(6);
+    abToggleBtn_.setBounds(hero.removeFromRight(abW));
+    hero.removeFromRight(6);
+    modeBtn_.setBounds(hero.removeFromRight(modeW));
+    hero.removeFromRight(8);
+    eqProfileCombo_.setBounds(hero);
+
+    // ── Log & Status bar ─────────────────────────────────────────────────
     if (logVisible_)
-        logPanel_.setBounds(area.removeFromBottom(180));
+        logPanel_.setBounds(area.removeFromBottom(160));
 
-    // Status bar
     auto statusArea = area.removeFromBottom(kStatusH);
-    logToggleBtn_.setBounds(statusArea.removeFromRight(56).reduced(4, 4));
-    statusBar_.setBounds(statusArea.reduced(8, 4));
+    statusBar_.setBounds(statusArea.reduced(14, 4));
 
-    // Three columns
-    auto leftCol  = area.removeFromLeft(kLeftW);
-    auto rightCol = area.removeFromRight(kRightW);
-    auto centre   = area;
+    // ── Focus Deck Body: Main Graph Stage (Left) + Side Deck (Right) ─────
+    const int sideW = std::clamp(W * 30 / 100, 260, 336);
+    auto sideDeck   = area.removeFromRight(sideW).reduced(10, 10);
+    auto stage      = area.reduced(12, 10);
 
-    hrirPanel_.setBounds(leftCol);
+    // Left Stage: Secondary rows + large EQ graph
+    auto secRow1 = stage.removeFromTop(28);
+    const int smallBtnW = 28;
+    eqSaveProfileBtn_.setBounds(secRow1.removeFromRight(48));
+    secRow1.removeFromRight(4);
+    eqRemoveProfileBtn_.setBounds(secRow1.removeFromRight(smallBtnW));
+    secRow1.removeFromRight(3);
+    eqAddProfileBtn_.setBounds(secRow1.removeFromRight(smallBtnW));
+    secRow1.removeFromRight(6);
+    eqBrowseBtn_.setBounds(secRow1.removeFromRight(78));
+    secRow1.removeFromRight(4);
+    targetCurveBtn_.setBounds(secRow1.removeFromRight(68));
+    secRow1.removeFromRight(4);
+    rawFRBtn_.setBounds(secRow1.removeFromRight(72));
+    secRow1.removeFromRight(8);
+    eqStatusLabel_.setBounds(secRow1);
 
-    // Right: meters on top, xrun label at bottom
-    auto right = rightCol.reduced(6);
-    xrunLabel_.setBounds(right.removeFromBottom(16));
-    latencyLabel_.setBounds(right.removeFromBottom(16));
-    multiMeter_.setBounds(right);
+    stage.removeFromTop(5);
+    auto secRow2 = stage.removeFromTop(24);
+    rawFROffsetLabel_.setBounds(secRow2.removeFromRight(58));
+    rawFROffsetSlider_.setBounds(secRow2.removeFromRight(92));
+    secRow2.removeFromRight(8);
+    normFreqCombo_.setBounds(secRow2.removeFromRight(104));
+    secRow2.removeFromRight(8);
+    abSetABtn_.setBounds(secRow2.removeFromLeft(50));
+    secRow2.removeFromLeft(4);
+    abSetBBtn_.setBounds(secRow2.removeFromLeft(50));
+    secRow2.removeFromLeft(4);
+    abBypassBtn_.setBounds(secRow2.removeFromLeft(62));
 
-    // Centre: EQ controls + graph
-    auto c = centre.reduced(8);
+    stage.removeFromTop(6);
+    eqGraph_.setBounds(stage);
 
-    // Row 1: profile combo + add/remove/save + Raw FR + Target + Calc EQ + Load EQ
-    auto row1 = c.removeFromTop(26);
-    eqBrowseBtn_.setBounds(row1.removeFromRight(74));
-    row1.removeFromRight(4);
-    calcEqBtn_.setBounds(row1.removeFromRight(64));
-    row1.removeFromRight(4);
-    targetCurveBtn_.setBounds(row1.removeFromRight(64));
-    row1.removeFromRight(4);
-    rawFRBtn_.setBounds(row1.removeFromRight(68));
-    row1.removeFromRight(4);
-    eqSaveProfileBtn_.setBounds(row1.removeFromRight(42));
-    row1.removeFromRight(2);
-    eqRemoveProfileBtn_.setBounds(row1.removeFromRight(24));
-    row1.removeFromRight(2);
-    eqAddProfileBtn_.setBounds(row1.removeFromRight(24));
-    row1.removeFromRight(4);
-    eqProfileCombo_.setBounds(row1);
+    // Right Side Deck: Devices card -> Spatial Radar card -> Output card -> Quick options
+    devicesCardBounds_ = sideDeck.removeFromTop(74);
+    {
+        auto dc = devicesCardBounds_.reduced(10, 8);
+        dc.removeFromTop(14); // card title
+        auto inRow = dc.removeFromTop(22);
+        inDevLabel_.setBounds(inRow.removeFromLeft(30));
+        inputDeviceCombo_.setBounds(inRow);
+        dc.removeFromTop(4);
+        auto outRow = dc.removeFromTop(22);
+        outDevLabel_.setBounds(outRow.removeFromLeft(30));
+        outputDeviceCombo_.setBounds(outRow);
+    }
 
-    // Row 2: EQ status | A/B controls | Norm Hz | offset
-    c.removeFromTop(4);
-    auto row2 = c.removeFromTop(22);
-    rawFROffsetLabel_.setBounds(row2.removeFromRight(56));
-    rawFROffsetSlider_.setBounds(row2.removeFromRight(96));
-    row2.removeFromRight(6);
-    normFreqCombo_.setBounds(row2.removeFromRight(72));
-    row2.removeFromRight(6);
-    abBypassBtn_.setBounds(row2.removeFromRight(52));
-    row2.removeFromRight(2);
-    abSetBBtn_.setBounds(row2.removeFromRight(42));
-    row2.removeFromRight(2);
-    abSetABtn_.setBounds(row2.removeFromRight(42));
-    row2.removeFromRight(4);
-    abToggleBtn_.setBounds(row2.removeFromRight(62));
-    row2.removeFromRight(6);
-    eqStatusLabel_.setBounds(row2);
-    c.removeFromTop(4);
+    sideDeck.removeFromTop(8);
+    quickCardBounds_ = sideDeck.removeFromBottom(56);
+    {
+        auto qc = quickCardBounds_.reduced(10, 6);
+        qc.removeFromTop(16); // title
+        auto btnRow = qc;
+        const int btnGap = 6;
+        const int btnW = (btnRow.getWidth() - btnGap * 3) / 4;
+        swapLRBtn_.setBounds(btnRow.removeFromLeft(btnW));
+        btnRow.removeFromLeft(btnGap);
+        detailMetersBtn_.setBounds(btnRow.removeFromLeft(btnW));
+        btnRow.removeFromLeft(btnGap);
+        logToggleBtn_.setBounds(btnRow.removeFromLeft(btnW));
+        btnRow.removeFromLeft(btnGap);
+        headTrackBtn_.setBounds(btnRow);
+    }
 
-    eqGraph_.setBounds(c);
+    sideDeck.removeFromBottom(8);
+    const int meterH = show16chMeters_ ? std::min(340, std::max(210, sideDeck.getHeight() - 150)) : 84;
+    meterCardBounds_ = sideDeck.removeFromBottom(meterH);
+    {
+        auto mc = meterCardBounds_.reduced(10, 8);
+        auto diag = mc.removeFromBottom(18);
+        xrunLabel_.setBounds(diag.removeFromLeft(76));
+        latencyLabel_.setBounds(diag);
+        mc.removeFromBottom(4);
+        multiMeter_.setBounds(mc);
+    }
+
+    sideDeck.removeFromBottom(8);
+    hrirPanel_.setBounds(sideDeck);
 }
 
 bool MainComponent::keyPressed(const juce::KeyPress& key)
@@ -237,43 +279,76 @@ void MainComponent::paint(juce::Graphics& g)
 {
     g.fillAll(juce::Colour(kBg));
 
-    // Header
-    auto b = getLocalBounds();
+    const int W = getWidth();
+    const int H = getHeight();
+
+    // Header surface
     g.setColour(juce::Colour(kSurface));
-    g.fillRect(b.removeFromTop(kHeaderH));
+    g.fillRect(0, 0, W, kHeaderH);
     g.setColour(juce::Colour(kBorder));
-    g.drawHorizontalLine(kHeaderH, 0.0f, (float)getWidth());
+    g.drawHorizontalLine(kHeaderH - 1, 0.0f, static_cast<float>(W));
 
-    // Logo
-    g.setColour(juce::Colour(kAccent));
-    g.fillRoundedRectangle(12.0f, 12.0f, 28.0f, 28.0f, 5.0f);
-    g.setColour(juce::Colour(kText));
-    g.setFont(juce::Font(juce::FontOptions{}.withHeight(15.0f).withStyle("Bold")));
-    g.drawText("hearGOD", 50, 12, 120, 28, juce::Justification::centredLeft);
-    g.setColour(juce::Colour(kMuted));
-    g.setFont(juce::Font(juce::FontOptions{}.withHeight(10.0f)));
-    g.drawText(juce::String("v") + JUCE_APPLICATION_VERSION_STRING,
-               152, 16, 56, 16, juce::Justification::centredLeft);
+    // Brand badge + title + version
+    {
+        const juce::Rectangle<float> badge(14.0f, 15.0f, 32.0f, 32.0f);
+        juce::ColourGradient grad(juce::Colour(0xFFA78BFA), badge.getTopLeft(),
+                                  juce::Colour(0xFF5B21B6), badge.getBottomRight(), false);
+        g.setGradientFill(grad);
+        g.fillRoundedRectangle(badge, 8.0f);
 
-    // Column dividers
-    const int leftEdge  = kLeftW;
-    const int rightEdge = getWidth() - kRightW;
-    g.setColour(juce::Colour(kBorder));
-    g.drawVerticalLine(leftEdge,  (float)kHeaderH, (float)(getHeight() - kStatusH));
-    g.drawVerticalLine(rightEdge, (float)kHeaderH, (float)(getHeight() - kStatusH));
+        g.setColour(juce::Colour(kText));
+        g.setFont(juce::Font(juce::FontOptions{}.withHeight(14.0f).withStyle("Bold")));
+        g.drawText("hG", badge.toNearestInt(), juce::Justification::centred, false);
 
-    // Status bar bg
+        g.setFont(juce::Font(juce::FontOptions{}.withHeight(15.5f).withStyle("Bold")));
+        g.drawText("hearGOD", 54, 13, 86, 20, juce::Justification::centredLeft, false);
+
+        g.setColour(juce::Colour(kMuted));
+        g.setFont(juce::Font(juce::FontOptions{}.withHeight(11.5f)));
+        g.drawText(juce::String("v") + JUCE_APPLICATION_VERSION_STRING,
+                   54, 32, 76, 16, juce::Justification::centredLeft, false);
+    }
+
+    // Hero pill card
+    if (!heroDeckBounds_.isEmpty()) {
+        g.setColour(juce::Colour(kCard));
+        g.fillRoundedRectangle(heroDeckBounds_.toFloat(), 10.0f);
+        g.setColour(juce::Colour(kBorder));
+        g.drawRoundedRectangle(heroDeckBounds_.toFloat().reduced(0.5f), 10.0f, 1.0f);
+    }
+
+    // Side deck background + cards
+    const int sideW = std::clamp(W * 30 / 100, 260, 336);
+    const int splitX = W - sideW - 10;
     g.setColour(juce::Colour(kSurface));
-    g.fillRect(0, getHeight() - kStatusH, getWidth(), kStatusH);
+    g.fillRect(splitX, kHeaderH, W - splitX, H - kHeaderH - kStatusH);
     g.setColour(juce::Colour(kBorder));
-    g.drawHorizontalLine(getHeight() - kStatusH, 0.0f, (float)getWidth());
+    g.drawVerticalLine(splitX, static_cast<float>(kHeaderH), static_cast<float>(H - kStatusH));
 
-    // Centre label
-    g.setColour(juce::Colour(kText));
-    g.setFont(juce::Font(juce::FontOptions{}.withHeight(9.5f).withStyle("Bold")));
-    g.drawText("TARGET EQ  -  FREQUENCY RESPONSE",
-               leftEdge + 8, kHeaderH + 4, 300, 14,
-               juce::Justification::centredLeft);
+    auto drawCard = [&](const juce::Rectangle<int>& r, const char* title) {
+        if (r.isEmpty()) return;
+        const auto rf = r.toFloat();
+        g.setColour(juce::Colour(kCard));
+        g.fillRoundedRectangle(rf, 10.0f);
+        g.setColour(juce::Colour(kBorder));
+        g.drawRoundedRectangle(rf.reduced(0.5f), 10.0f, 1.0f);
+        if (title) {
+            g.setColour(juce::Colour(kMuted));
+            g.setFont(juce::Font(juce::FontOptions{}.withHeight(11.0f).withStyle("Bold")));
+            g.drawText(title, r.getX() + 10, r.getY() + 6, r.getWidth() - 20, 14,
+                       juce::Justification::centredLeft, false);
+        }
+    };
+
+    drawCard(devicesCardBounds_, "AUDIO DEVICES");
+    drawCard(meterCardBounds_,   nullptr);
+    drawCard(quickCardBounds_,   "QUICK OPTIONS");
+
+    // Status bar
+    g.setColour(juce::Colour(kSurface));
+    g.fillRect(0, H - kStatusH, W, kStatusH);
+    g.setColour(juce::Colour(kBorder));
+    g.drawHorizontalLine(H - kStatusH, 0.0f, static_cast<float>(W));
 }
 
 } // namespace hearGOD
