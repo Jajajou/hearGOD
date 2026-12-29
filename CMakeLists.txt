@@ -122,6 +122,7 @@ if(BUILD_TESTING)
         tests/test_integration.cpp
         tests/test_head_rotation.cpp
         tests/test_head_tracker.cpp
+        tests/test_gui_perf.cpp
     )
 
     add_executable(hearGOD_tests ${TEST_SOURCES})
@@ -163,6 +164,7 @@ target_sources(hearGOD_app PRIVATE
     src/gui/HRIRPanel.cpp
     src/gui/LogPanel.cpp
     src/gui/SystemAudioSwitch.cpp
+    src/gui/WindowVisibility_mac.mm
 )
 
 target_compile_definitions(hearGOD_app PRIVATE
