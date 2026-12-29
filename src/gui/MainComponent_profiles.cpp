@@ -36,6 +36,7 @@ void MainComponent::removeActiveEQProfile()
 {
     if (activeProfileIdx_ < 0 || activeProfileIdx_ >= eqProfiles_.size()) return;
 
+    const juce::String removedPath = eqProfiles_[activeProfileIdx_].path;
     eqProfiles_.remove(activeProfileIdx_);
     eqProfileCombo_.clear(juce::dontSendNotification);
     for (int i = 0; i < eqProfiles_.size(); ++i)
@@ -48,6 +49,16 @@ void MainComponent::removeActiveEQProfile()
     eqGraph_.clearPreset();
     eqStatusLabel_.setText("No EQ preset", juce::dontSendNotification);
     eqStatusLabel_.setColour(juce::Label::textColourId, juce::Colour(kMuted));
+    if (removedPath.isNotEmpty()) {
+        deviceProfiles_.removeJackProfile(removedPath.toStdString());
+        const juce::String curOut = currentOutputDeviceName();
+        if (curOut.isNotEmpty()
+            && deviceProfiles_.eqForDevice(curOut.toStdString()) == removedPath.toStdString())
+        {
+            deviceProfiles_.setDeviceEQ(curOut.toStdString(), "");
+        }
+        saveDeviceProfiles();
+    }
     logPanel_.log("EQ profile removed");
 
     saveProfiles();
@@ -154,6 +165,138 @@ void MainComponent::restoreProfiles()
         // Legacy path not in profiles — add it
         const juce::File f(lastEq);
         if (f.existsAsFile()) addEQProfile(f);
+    }
+}
+
+std::vector<TrayProfileItem> MainComponent::getTrayEQProfiles() const
+{
+    std::vector<TrayProfileItem> items;
+    items.reserve(static_cast<size_t>(eqProfiles_.size()));
+    for (int i = 0; i < eqProfiles_.size(); ++i) {
+        const auto& p = eqProfiles_[i];
+        const bool isActive = (i == activeProfileIdx_)
+                           || (lastEqPath_.isNotEmpty() && p.path == lastEqPath_);
+        items.push_back({ p.name, isActive });
+    }
+    return items;
+}
+
+void MainComponent::selectEQProfileFromTray(int idx)
+{
+    if (idx < 0 || idx >= eqProfiles_.size())
+        return;
+    eqProfileCombo_.setSelectedId(idx + 1, juce::dontSendNotification);
+    selectEQProfile(idx);
+}
+
+void MainComponent::bypassEQFromTray()
+{
+    activeProfileIdx_ = -1;
+    eqProfileCombo_.setSelectedId(0, juce::dontSendNotification);
+    processor_.setEQ(std::make_shared<BiquadChain>());
+    lastEqPath_.clear();
+    if (props_) {
+        props_->removeValue("eqPath");
+        props_->saveIfNeeded();
+    }
+    eqGraph_.clearPreset();
+    eqStatusLabel_.setText("EQ bypassed", juce::dontSendNotification);
+    eqStatusLabel_.setColour(juce::Label::textColourId, juce::Colour(kMuted));
+    statusBar_.setText("EQ bypassed", juce::dontSendNotification);
+
+    const juce::String curOut = currentOutputDeviceName();
+    if (curOut.isNotEmpty()) {
+        deviceProfiles_.setDeviceEQ(curOut.toStdString(), "");
+        saveDeviceProfiles();
+    }
+    logPanel_.log("EQ bypassed");
+}
+
+void MainComponent::applyEQByPath(const juce::File& f)
+{
+    const juce::String path = f.getFullPathName();
+    for (int i = 0; i < eqProfiles_.size(); ++i) {
+        if (eqProfiles_[i].path == path) {
+            eqProfileCombo_.setSelectedId(i + 1, juce::dontSendNotification);
+            selectEQProfile(i);
+            return;
+        }
+    }
+    activeProfileIdx_ = -1;
+    eqProfileCombo_.setSelectedId(0, juce::dontSendNotification);
+    loadEQ(f);
+}
+
+void MainComponent::recordEQForCurrentOutputDevice(const juce::File& f)
+{
+    const juce::String curOut = currentOutputDeviceName();
+    if (curOut.isEmpty())
+        return;
+
+    const juce::String eqPath = f.getFullPathName();
+    deviceProfiles_.setDeviceEQ(curOut.toStdString(), eqPath.toStdString());
+
+    if (DeviceProfileStore::isExternalHeadphones(curOut.toStdString())) {
+        juce::String profileName = f.getFileNameWithoutExtension();
+        if (activeProfileIdx_ >= 0 && activeProfileIdx_ < eqProfiles_.size()
+            && eqProfiles_[activeProfileIdx_].path == eqPath)
+        {
+            profileName = eqProfiles_[activeProfileIdx_].name;
+        }
+        deviceProfiles_.recordJackProfile(profileName.toStdString(), eqPath.toStdString());
+    }
+    saveDeviceProfiles();
+}
+
+void MainComponent::saveDeviceProfiles()
+{
+    if (!props_)
+        return;
+
+    const auto& devMap = deviceProfiles_.deviceEQMap();
+    props_->setValue("deviceEqCount", static_cast<int>(devMap.size()));
+    int idx = 0;
+    for (const auto& [dev, eq] : devMap) {
+        const auto pre = "deviceEq_" + juce::String(idx++) + "_";
+        props_->setValue(pre + "device", juce::String(dev));
+        props_->setValue(pre + "path",   juce::String(eq));
+    }
+
+    const auto& jackList = deviceProfiles_.jackHeadphoneProfiles();
+    props_->setValue("jackProfileCount", static_cast<int>(jackList.size()));
+    for (int i = 0; i < static_cast<int>(jackList.size()); ++i) {
+        const auto& jp = jackList[static_cast<size_t>(i)];
+        const auto pre = "jackProfile_" + juce::String(i) + "_";
+        props_->setValue(pre + "name", juce::String(jp.name));
+        props_->setValue(pre + "path", juce::String(jp.path));
+    }
+
+    props_->saveIfNeeded();
+}
+
+void MainComponent::restoreDeviceProfiles()
+{
+    if (!props_)
+        return;
+
+    deviceProfiles_.clear();
+
+    const int devCount = props_->getIntValue("deviceEqCount", 0);
+    for (int i = 0; i < devCount; ++i) {
+        const auto pre = "deviceEq_" + juce::String(i) + "_";
+        const auto dev = props_->getValue(pre + "device");
+        const auto path = props_->getValue(pre + "path");
+        if (dev.isNotEmpty() && path.isNotEmpty())
+            deviceProfiles_.setDeviceEQ(dev.toStdString(), path.toStdString());
+    }
+
+    const int jackCount = props_->getIntValue("jackProfileCount", 0);
+    for (int i = 0; i < jackCount; ++i) {
+        const auto pre = "jackProfile_" + juce::String(i) + "_";
+        const auto name = props_->getValue(pre + "name");
+        const auto path = props_->getValue(pre + "path");
+        if (path.isNotEmpty())
+            deviceProfiles_.recordJackProfile(name.toStdString(), path.toStdString());
     }
 }
 

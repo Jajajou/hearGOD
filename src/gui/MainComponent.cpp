@@ -34,9 +34,15 @@ MainComponent::~MainComponent()
     stopTimer();
     sofaLoadGen_->fetch_add(1, std::memory_order_relaxed);
     processor_.onSampleRateChanged = nullptr;
-    saveState();
     deviceManager_.removeChangeListener(this);
     deviceManager_.removeAudioCallback(&processor_);
+    restoreSystemOutputOnQuit();
+    saveState();
+}
+
+void MainComponent::logMessage(const juce::String& msg, LogPanel::Level lvl)
+{
+    logPanel_.log(msg, lvl);
 }
 
 void MainComponent::timerCallback()

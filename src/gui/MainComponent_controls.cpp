@@ -216,39 +216,7 @@ void MainComponent::setupControls()
     modeBtn_.setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xFF5A3FA0));
     modeBtn_.setColour(juce::TextButton::textColourOffId,  juce::Colour(kText));
     modeBtn_.onClick = [this] {
-        stereoEqMode_ = modeBtn_.getToggleState();
-        modeBtn_.setButtonText(stereoEqMode_ ? "Stereo EQ" : "Binaural");
-        processor_.setStereoEqMode(stereoEqMode_);
-        multiMeter_.setActiveChannels(stereoEqMode_ ? 2 : activeInputChannels_);
-        hrirPanel_.setStereoMode(stereoEqMode_);
-
-        {
-            const juce::String targetDevice = stereoEqMode_ ? "BlackHole 2ch" : "BlackHole 16ch";
-
-            // Stop audio before touching HAL — prevents race with HALC_ShellObject_Listener
-            deviceManager_.removeAudioCallback(&processor_);
-
-            const bool ok = setSystemOutputDevice(targetDevice);
-            logPanel_.log(ok ? ("System output -> " + targetDevice)
-                             : ("WARNING: " + targetDevice + " not found"),
-                          ok ? LogPanel::Level::Info : LogPanel::Level::Warn);
-
-            // Update input combo selection (no notification — apply deferred below)
-            for (int i = 1; i <= inputDeviceCombo_.getNumItems(); ++i) {
-                if (inputDeviceCombo_.getItemText(i - 1).startsWith(targetDevice)) {
-                    inputDeviceCombo_.setSelectedId(i, juce::dontSendNotification);
-                    break;
-                }
-            }
-
-            // Defer device apply by 200ms — let HAL settle after system output switch
-            juce::Timer::callAfterDelay(200, [this] {
-                applyDeviceSelection();
-                deviceManager_.addAudioCallback(&processor_);
-            });
-        }
-
-        logPanel_.log(juce::String("Mode -> ") + (stereoEqMode_ ? "Stereo EQ" : "Binaural"));
+        setStereoEqMode(modeBtn_.getToggleState());
     };
     addAndMakeVisible(modeBtn_);
 
@@ -305,6 +273,70 @@ void MainComponent::setupControls()
     addAndMakeVisible(logToggleBtn_);
 
     logPanel_.log(juce::String("hearGOD v") + JUCE_APPLICATION_VERSION_STRING + " started");
+}
+
+void MainComponent::setStereoEqMode(bool stereo)
+{
+    stereoEqMode_ = stereo;
+    modeBtn_.setToggleState(stereoEqMode_, juce::dontSendNotification);
+    modeBtn_.setButtonText(stereoEqMode_ ? "Stereo EQ" : "Binaural");
+    processor_.setStereoEqMode(stereoEqMode_);
+    multiMeter_.setActiveChannels(stereoEqMode_ ? 2 : activeInputChannels_);
+    hrirPanel_.setStereoMode(stereoEqMode_);
+
+    const juce::String targetDevice = stereoEqMode_ ? "BlackHole 2ch" : "BlackHole 16ch";
+
+    // Stop audio before touching HAL — prevents race with HALC_ShellObject_Listener
+    deviceManager_.removeAudioCallback(&processor_);
+
+    if (autoSwitchOutput_) {
+        const juce::String curDefault = getDefaultSystemOutputDeviceName();
+        if (DeviceProfileStore::shouldSavePreviousOutput(curDefault.toStdString())) {
+            savedSystemOutputDevice_ = curDefault;
+            deviceProfiles_.setSavedPreviousOutput(curDefault.toStdString());
+            if (props_) {
+                props_->setValue("savedSystemOutput", savedSystemOutputDevice_);
+                props_->saveIfNeeded();
+            }
+        }
+    }
+
+    const bool ok = setSystemOutputDevice(targetDevice);
+    logPanel_.log(ok ? ("System output -> " + targetDevice)
+                     : ("WARNING: " + targetDevice + " not found"),
+                  ok ? LogPanel::Level::Info : LogPanel::Level::Warn);
+
+    // Update input combo selection (no notification — apply deferred below)
+    for (int i = 1; i <= inputDeviceCombo_.getNumItems(); ++i) {
+        if (inputDeviceCombo_.getItemText(i - 1).startsWith(targetDevice)) {
+            inputDeviceCombo_.setSelectedId(i, juce::dontSendNotification);
+            break;
+        }
+    }
+
+    // Defer device apply by 200ms — let HAL settle after system output switch
+    juce::Component::SafePointer<MainComponent> safeThis(this);
+    juce::Timer::callAfterDelay(200, [safeThis] {
+        if (!safeThis) return;
+        safeThis->applyDeviceSelection();
+        safeThis->deviceManager_.addAudioCallback(&safeThis->processor_);
+    });
+
+    logPanel_.log(juce::String("Mode -> ") + (stereoEqMode_ ? "Stereo EQ" : "Binaural"));
+}
+
+void MainComponent::setStereoEqModeFromTray(bool stereo)
+{
+    if (stereoEqMode_ == stereo)
+        return;
+    setStereoEqMode(stereo);
+}
+
+void MainComponent::setMasterGainFromTray(float db)
+{
+    hrirPanel_.setMasterGain(db);
+    processor_.setMasterGainDb(db);
+    logPanel_.log("Master gain -> " + juce::String(db, 1) + " dB");
 }
 
 } // namespace hearGOD

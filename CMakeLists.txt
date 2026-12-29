@@ -54,6 +54,7 @@ set(CORE_SOURCES
     src/eq/biquad_chain.cpp
     src/eq/peq_parser.cpp
     src/config/config_file.cpp
+    src/config/device_profile_store.cpp
 )
 
 add_library(hearGOD_core STATIC ${CORE_SOURCES})
@@ -131,7 +132,9 @@ if(BUILD_TESTING)
         tests/test_channel_layout.cpp
         tests/test_ear_safety.cpp
         tests/test_xrun_tracker.cpp
+        tests/test_daily_driver.cpp
         src/gui/HearGodAudioProcessor.cpp
+        src/gui/LaunchAgentHelper.cpp
     )
 
     add_executable(hearGOD_tests ${TEST_SOURCES})
@@ -181,6 +184,8 @@ target_sources(hearGOD_app PRIVATE
     src/gui/HRIRPanel.cpp
     src/gui/LogPanel.cpp
     src/gui/SystemAudioSwitch.cpp
+    src/gui/LaunchAgentHelper.cpp
+    src/gui/TrayController.cpp
     src/gui/WindowVisibility_mac.mm
 )
 

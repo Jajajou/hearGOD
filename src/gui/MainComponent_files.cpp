@@ -177,6 +177,7 @@ void MainComponent::loadEQ(const juce::File& f)
         juce::dontSendNotification);
     eqStatusLabel_.setColour(juce::Label::textColourId, juce::Colour(kGreen));
     lastEqPath_ = f.getFullPathName();
+    recordEQForCurrentOutputDevice(f);
     statusBar_.setText("EQ loaded: " + f.getFileName(), juce::dontSendNotification);
     logPanel_.log("EQ loaded: " + f.getFileName());
     logPanel_.log("  " + juce::String((int)preset->filters.size()) +
