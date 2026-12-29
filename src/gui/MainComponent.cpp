@@ -31,6 +31,7 @@ MainComponent::MainComponent()
 MainComponent::~MainComponent()
 {
     stopTimer();
+    sofaLoadGen_->fetch_add(1, std::memory_order_relaxed);
     saveState();
     deviceManager_.removeChangeListener(this);
     deviceManager_.removeAudioCallback(&processor_);
@@ -197,7 +198,8 @@ void MainComponent::paint(juce::Graphics& g)
     g.drawText("hearGOD", 50, 12, 120, 28, juce::Justification::centredLeft);
     g.setColour(juce::Colour(kMuted));
     g.setFont(juce::Font(juce::FontOptions{}.withHeight(10.0f)));
-    g.drawText("v0.1.0", 152, 16, 40, 16, juce::Justification::centredLeft);
+    g.drawText(juce::String("v") + JUCE_APPLICATION_VERSION_STRING,
+               152, 16, 56, 16, juce::Justification::centredLeft);
 
     // Column dividers
     const int leftEdge  = kLeftW;
