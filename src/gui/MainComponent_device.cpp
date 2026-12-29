@@ -1,4 +1,5 @@
 #include "MainComponent.h"
+#include <algorithm>
 #include <cmath>
 
 namespace hearGOD {
@@ -73,6 +74,7 @@ void MainComponent::setupDeviceManager()
 
     deviceManager_.addAudioCallback(&processor_);
     deviceManager_.addChangeListener(this);
+    refreshInputChannelLayout();
 }
 
 void MainComponent::populateDeviceCombos()
@@ -155,6 +157,7 @@ void MainComponent::applyDeviceSelection()
         statusBar_.setText("Device error: " + err, juce::dontSendNotification);
         logPanel_.log("Device error: " + err, LogPanel::Level::Error);
     } else {
+        refreshInputChannelLayout();
         const bool isLoopback = HearGodAudioProcessor::isLoopbackDevice(deviceManager_.getCurrentAudioDevice());
         processor_.setLoopbackBlocked(isLoopback);
         if (isLoopback) {
@@ -169,13 +172,31 @@ void MainComponent::applyDeviceSelection()
     }
 }
 
+void MainComponent::refreshInputChannelLayout()
+{
+    juce::AudioDeviceManager::AudioDeviceSetup setup;
+    deviceManager_.getAudioDeviceSetup(setup);
+
+    const auto layout = readInputChannelLayout(setup.inputDeviceName.toStdString());
+    int activeCh = layout.activeChannels;
+    if (auto* dev = deviceManager_.getCurrentAudioDevice()) {
+        const int bits = dev->getActiveInputChannels().countNumberOfSetBits();
+        if (bits > 0)
+            activeCh = std::min(bits, MAX_CHANNELS);
+    }
+    activeInputChannels_ = std::clamp(activeCh, 1, MAX_CHANNELS);
+
+    processor_.setChannelMap(layout.map);
+    hrirPanel_.setChannelLayout(layout.map, activeInputChannels_);
+    multiMeter_.setChannelLayout(layout.map, stereoEqMode_ ? 2 : activeInputChannels_);
+}
+
 void MainComponent::changeListenerCallback(juce::ChangeBroadcaster*)
 {
     // Device list changed (plug/unplug) — repopulate combos, preserve selection
     const juce::String prevIn  = inputDeviceCombo_.getText();
     const juce::String prevOut = outputDeviceCombo_.getText();
     populateDeviceCombos();
-
     selectComboByText(inputDeviceCombo_,  prevIn);
     selectComboByText(outputDeviceCombo_, prevOut);
 
@@ -198,7 +219,7 @@ void MainComponent::changeListenerCallback(juce::ChangeBroadcaster*)
     } else {
         processor_.setLoopbackBlocked(false);
     }
-
+    refreshInputChannelLayout();
     logPanel_.log("Audio device list updated");
 }
 

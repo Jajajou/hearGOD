@@ -13,7 +13,10 @@
 #include "hearGOD/dfe_compensator.h"
 #include "hearGOD/head_tracker.h"
 #include "hearGOD/tracking_controller.h"
+#include "hearGOD/channel_layout.h"
 #include "hearGOD/types.h"
+#include <atomic>
+#include <cstdint>
 #include <memory>
 
 namespace hearGOD {
@@ -83,12 +86,19 @@ private:
     bool             stereoEqMode_ = false;
 
     // Head tracking
-    std::unique_ptr<SOFALoader>         sofa_;
+    std::shared_ptr<SOFALoader>         sofa_;
+    std::shared_ptr<std::atomic<uint64_t>> sofaLoadGen_ =
+        std::make_shared<std::atomic<uint64_t>>(0);
     HeadTracker                         headTracker_;
     std::unique_ptr<TrackingController> trackingCtl_;
     juce::TextButton                    headTrackBtn_;
 
-    int           lastXruns_      = 0;
+    int           lastXruns_           = 0;
+    int           lastDisplayedXruns_  = -1;
+    double        lastDisplayedSr_     = -1.0;
+    int           lastDisplayedFrames_ = -1;
+    juce::String  lastHeadTrackText_;
+    int           activeInputChannels_ = MAX_CHANNELS;
     juce::String  lastSofaPath_;
     juce::String  lastEqPath_;
     juce::String  lastRawFRPath_;
@@ -107,6 +117,7 @@ private:
     void setupControls();
     void populateDeviceCombos();
     void applyDeviceSelection();
+    void refreshInputChannelLayout();
     void handleSampleRateChanged(double newSampleRate);
     double activeSampleRate() const noexcept;
     void loadSOFA(const juce::File& f);

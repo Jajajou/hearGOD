@@ -17,6 +17,8 @@ public:
 
     // Probe device SR without opening a stream. Returns 48000 on failure.
     static int probeDeviceSampleRate(const AudioConfig& cfg);
+    // Probe input device name without opening a stream. Returns empty string on failure.
+    static std::string probeInputDeviceName(const AudioConfig& cfg);
 
     bool start();
     void stop();

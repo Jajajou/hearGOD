@@ -42,9 +42,13 @@ void MainComponent::removeActiveEQProfile()
         eqProfileCombo_.addItem(eqProfiles_[i].name, i + 1);
 
     activeProfileIdx_ = -1;
+    processor_.setEQ(std::make_shared<BiquadChain>());
+    lastEqPath_ = {};
+    if (props_) props_->removeValue("eqPath");
     eqGraph_.clearPreset();
     eqStatusLabel_.setText("No EQ preset", juce::dontSendNotification);
     eqStatusLabel_.setColour(juce::Label::textColourId, juce::Colour(kMuted));
+    logPanel_.log("EQ profile removed");
 
     saveProfiles();
 }

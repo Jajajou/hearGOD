@@ -1,5 +1,6 @@
 #include "MainComponent.h"
 #include <cmath>
+#include <thread>
 
 namespace hearGOD {
 
@@ -44,68 +45,113 @@ void MainComponent::handleSampleRateChanged(double newSampleRate)
 
 void MainComponent::loadSOFA(const juce::File& f)
 {
-    const juce::String path = f.getFullPathName();
+    const juce::String path     = f.getFullPathName();
+    const juce::String fileName = f.getFileName();
+    const AudioConfig  cfg      = processor_.config();
+    const int sr                = static_cast<int>(activeSampleRate());
 
-    auto sofaNew = std::make_unique<SOFALoader>();
-    const int sr = static_cast<int>(activeSampleRate());
-    if (!sofaNew->load(path.toStdString(), sr)) {
-        hrirPanel_.showError("Failed to load SOFA");
-        logPanel_.log("SOFA load failed: " + f.getFileName(), LogPanel::Level::Error);
-        return;
-    }
-    trackingCtl_.reset();       // rebuild below — engine/sofa are being replaced
-    sofa_ = std::move(sofaNew);
-    SOFALoader& sofa = *sofa_;
+    const uint64_t gen = sofaLoadGen_->fetch_add(1, std::memory_order_relaxed) + 1;
+    auto genPtr = sofaLoadGen_;
+    juce::Component::SafePointer<MainComponent> safeThis(this);
+    const ChannelMap chMap = processor_.channelMap();
+    const int activeInCh = activeInputChannels_;
 
-    const AudioConfig& cfg = processor_.config();
-    // Long BRIRs need enough partitions or the tail is silently truncated.
-    const int numPartitions = std::max(1,
-        (sofa.irLength() + cfg.bufferFrames - 1) / cfg.bufferFrames);
-    auto engine = std::make_shared<NUOLSEngine>(cfg.bufferFrames, numPartitions, sr);
-    engine->setMasterGainDb(cfg.masterGainDb);
-    engine->setLfeGainDb(cfg.lfeGainDb);
+    hrirPanel_.showLoading(fileName);
+    statusBar_.setText("Loading SOFA...", juce::dontSendNotification);
 
-    int loaded = 0;
-    for (int i = 0; i < cfg.inputChannels && i < MAX_CHANNELS; ++i) {
-        auto ch = static_cast<Channel>(i);
-        if (ch == Channel::LFE || ch == Channel::INVALID) continue;
-        auto hrir = sofa.getHRIRForChannel(ch);
-        if (!hrir) continue;
-        engine->loadHRIR(ch, hrir->left.data(), hrir->right.data(), hrir->irLength);
-        ++loaded;
-    }
+    std::thread([path, fileName, cfg, sr, chMap, activeInCh, gen, genPtr, safeThis]() {
+        if (genPtr->load(std::memory_order_relaxed) != gen) return;
 
-    {
-        auto allHrirs = sofa.getAllHRIRs();
-        DFECompensator dfe;
-        dfe.compute(allHrirs, sofa.irLength());
-        if (dfe.isReady()) {
-            for (int i = 0; i < cfg.inputChannels && i < MAX_CHANNELS; ++i) {
-                auto ch = static_cast<Channel>(i);
-                if (ch == Channel::LFE || ch == Channel::INVALID) continue;
-                auto hrir = sofa.getHRIRForChannel(ch);
-                if (!hrir) continue;
-                auto compL = dfe.apply(hrir->left.data(),  hrir->irLength);
-                auto compR = dfe.apply(hrir->right.data(), hrir->irLength);
-                engine->loadHRIR(ch, compL.data(), compR.data(), hrir->irLength);
+        auto sofaNew = std::make_shared<SOFALoader>();
+        if (!sofaNew->load(path.toStdString(), sr)) {
+            if (genPtr->load(std::memory_order_relaxed) != gen) return;
+            juce::MessageManager::callAsync([safeThis, gen, genPtr, fileName]() {
+                if (!safeThis || genPtr->load(std::memory_order_relaxed) != gen) return;
+                safeThis->hrirPanel_.showError("Failed to load SOFA");
+                safeThis->statusBar_.setText("Failed to load SOFA: " + fileName,
+                                           juce::dontSendNotification);
+                safeThis->logPanel_.log("SOFA load failed: " + fileName,
+                                        LogPanel::Level::Error);
+            });
+            return;
+        }
+
+        if (genPtr->load(std::memory_order_relaxed) != gen) return;
+
+        // Long BRIRs need enough partitions or the tail is silently truncated.
+        const int numPartitions = std::max(1,
+            (sofaNew->irLength() + cfg.bufferFrames - 1) / cfg.bufferFrames);
+        auto engine = std::make_shared<NUOLSEngine>(cfg.bufferFrames, numPartitions, sr);
+        engine->setMasterGainDb(cfg.masterGainDb);
+        engine->setLfeGainDb(cfg.lfeGainDb);
+        engine->setChannelMap(chMap);
+
+        for (const auto& info : SPEAKER_TABLE) {
+            if (info.isLFE) continue;
+            auto hrir = sofaNew->getHRIRForChannel(info.channel);
+            if (!hrir) continue;
+            engine->loadHRIR(info.channel, hrir->left.data(), hrir->right.data(), hrir->irLength);
+        }
+
+        auto allHrirs = sofaNew->getAllHRIRs();
+        const int measurements = static_cast<int>(allHrirs.size() / 2);
+        {
+            DFECompensator dfe;
+            dfe.compute(allHrirs, sofaNew->irLength());
+            if (genPtr->load(std::memory_order_relaxed) != gen) return;
+            if (dfe.isReady()) {
+                for (const auto& info : SPEAKER_TABLE) {
+                    if (info.isLFE) continue;
+                    auto hrir = sofaNew->getHRIRForChannel(info.channel);
+                    if (!hrir) continue;
+                    auto compL = dfe.apply(hrir->left.data(),  hrir->irLength);
+                    auto compR = dfe.apply(hrir->right.data(), hrir->irLength);
+                    engine->loadHRIR(info.channel, compL.data(), compR.data(), hrir->irLength);
+                }
             }
         }
-    }
 
-    trackingCtl_ = std::make_unique<TrackingController>(headTracker_, *sofa_, engine);
-    processor_.setEngine(std::move(engine));
+        int loaded = 0;
+        for (int slot = 0; slot < activeInCh && slot < MAX_CHANNELS; ++slot) {
+            const Channel ch = chMap[static_cast<size_t>(slot)];
+            if (ch == Channel::INVALID || speakerInfo(ch).isLFE) continue;
+            if (sofaNew->getHRIRForChannel(ch)) ++loaded;
+        }
 
-    const int measurements = (int)(sofa.getAllHRIRs().size() / 2);
-    hrirPanel_.showSOFAInfo(path, measurements, sofa.irLength(), sr);
-    multiMeter_.setActiveChannels(cfg.inputChannels);
-    statusBar_.setText("SOFA loaded: " + f.getFileName() +
-                       "  (" + juce::String(loaded) + " channels)",
-                       juce::dontSendNotification);
-    lastSofaPath_ = f.getFullPathName();
-    logPanel_.log("SOFA loaded: " + f.getFileName());
-    logPanel_.log("  IR length: " + juce::String(sofa.irLength()) +
-                  " taps  |  " + juce::String(loaded) + " channels  |  " +
-                  juce::String(measurements) + " positions");
+        if (genPtr->load(std::memory_order_relaxed) != gen) return;
+
+        juce::MessageManager::callAsync(
+            [safeThis, gen, genPtr, path, fileName, sr, loaded, measurements,
+             sofaNew = std::move(sofaNew), engine = std::move(engine)]() mutable {
+                if (!safeThis || genPtr->load(std::memory_order_relaxed) != gen) return;
+
+                safeThis->trackingCtl_.reset();       // rebuild below — engine/sofa are being replaced
+                safeThis->sofa_ = std::move(sofaNew);
+                const auto& latestCfg = safeThis->processor_.config();
+                const ChannelMap latestMap = safeThis->processor_.channelMap();
+                engine->setMasterGainDb(latestCfg.masterGainDb);
+                engine->setLfeGainDb(latestCfg.lfeGainDb);
+                engine->setChannelMap(latestMap);
+                safeThis->trackingCtl_ = std::make_unique<TrackingController>(
+                    safeThis->headTracker_, *safeThis->sofa_, engine);
+                safeThis->processor_.setEngine(std::move(engine));
+
+                safeThis->hrirPanel_.showSOFAInfo(path, measurements,
+                                                 safeThis->sofa_->irLength(), sr);
+                safeThis->hrirPanel_.setChannelLayout(latestMap, safeThis->activeInputChannels_);
+                safeThis->multiMeter_.setChannelLayout(
+                    latestMap, safeThis->stereoEqMode_ ? 2 : safeThis->activeInputChannels_);
+                safeThis->statusBar_.setText(
+                    "SOFA loaded: " + fileName + "  (" + juce::String(loaded) + " channels)",
+                    juce::dontSendNotification);
+                safeThis->lastSofaPath_ = path;
+                safeThis->logPanel_.log("SOFA loaded: " + fileName);
+                safeThis->logPanel_.log(
+                    "  IR length: " + juce::String(safeThis->sofa_->irLength()) +
+                    " taps  |  " + juce::String(loaded) + " channels  |  " +
+                    juce::String(measurements) + " positions");
+            });
+    }).detach();
 }
 
 void MainComponent::loadEQ(const juce::File& f)

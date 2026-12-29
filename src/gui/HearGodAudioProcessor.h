@@ -26,6 +26,8 @@ public:
     // never allocates, locks, or drops the last std::shared_ptr).
     void setEngine(std::shared_ptr<NUOLSEngine> engine);
     void setEQ(std::shared_ptr<BiquadChain> eq);
+    void setChannelMap(const ChannelMap& map);
+    const ChannelMap& channelMap() const noexcept { return channelMap_; }
 
     // Reclaim any retired engine/EQ instances that the audio thread can no longer access.
     void pruneRetired();
@@ -78,7 +80,7 @@ public:
     // Metrics updated each callback.
     struct Metrics {
         std::atomic<int>   xrunCount{0};
-        // Per-input-channel peaks (index = Channel enum value, MAX_CHANNELS entries)
+        // Per-input-channel peaks (index = input slot, MAX_CHANNELS entries)
         std::array<std::atomic<float>, MAX_CHANNELS> inputPeak{};
         // Binaural output peaks
         std::atomic<float> binauralPeakL{0.0f};
@@ -102,6 +104,7 @@ public:
 
 private:
     AudioConfig config_;
+    ChannelMap  channelMap_ = defaultAtmos916Layout();
 
     // Control-thread ownership + deferred retirement list (never touched by audio thread).
     std::mutex controlMutex_;

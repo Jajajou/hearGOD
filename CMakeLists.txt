@@ -45,6 +45,7 @@ set(CORE_SOURCES
     src/core/fdl.cpp
     src/core/dfe_compensator.cpp
     src/core/tracking_controller.cpp
+    src/audio/channel_layout.cpp
     src/core/output_limiter.cpp
     src/audio/channel_router.cpp
     src/audio/portaudio_backend.cpp
@@ -126,6 +127,8 @@ if(BUILD_TESTING)
         tests/test_integration.cpp
         tests/test_head_rotation.cpp
         tests/test_head_tracker.cpp
+        tests/test_gui_perf.cpp
+        tests/test_channel_layout.cpp
         tests/test_ear_safety.cpp
         src/gui/HearGodAudioProcessor.cpp
     )
@@ -177,6 +180,7 @@ target_sources(hearGOD_app PRIVATE
     src/gui/HRIRPanel.cpp
     src/gui/LogPanel.cpp
     src/gui/SystemAudioSwitch.cpp
+    src/gui/WindowVisibility_mac.mm
 )
 
 target_compile_definitions(hearGOD_app PRIVATE

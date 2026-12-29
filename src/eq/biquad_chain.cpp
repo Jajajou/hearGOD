@@ -7,69 +7,69 @@
 
 namespace hearGOD {
 
-static constexpr float PI = std::numbers::pi_v<float>;
+static constexpr double PI = std::numbers::pi_v<double>;
 
 BiquadCoeff makeBiquad(FilterType type, float freqHz, float gainDb,
                        float Q, float sampleRate)
 {
-    float A  = std::pow(10.0f, gainDb / 40.0f);  // sqrt(10^(dB/20))
-    float w0 = 2.0f * PI * freqHz / sampleRate;
-    float cw = std::cos(w0);
-    float sw = std::sin(w0);
-    float alpha = sw / (2.0f * Q);
+    double A  = std::pow(10.0, static_cast<double>(gainDb) / 40.0);  // sqrt(10^(dB/20))
+    double w0 = 2.0 * PI * static_cast<double>(freqHz) / static_cast<double>(sampleRate);
+    double cw = std::cos(w0);
+    double sw = std::sin(w0);
+    double alpha = sw / (2.0 * static_cast<double>(Q));
 
     BiquadCoeff c{};
 
     switch (type) {
     case FilterType::PEAK: {
-        float alphaA = alpha * A;
-        float alphaOA = alpha / A;
-        float a0inv = 1.0f / (1.0f + alphaOA);
-        c.b0 = (1.0f + alphaA)  * a0inv;
-        c.b1 = (-2.0f * cw)     * a0inv;
-        c.b2 = (1.0f - alphaA)  * a0inv;
-        c.a1 = (-2.0f * cw)     * a0inv;
-        c.a2 = (1.0f - alphaOA) * a0inv;
+        double alphaA = alpha * A;
+        double alphaOA = alpha / A;
+        double a0inv = 1.0 / (1.0 + alphaOA);
+        c.b0 = static_cast<float>((1.0 + alphaA)  * a0inv);
+        c.b1 = static_cast<float>((-2.0 * cw)     * a0inv);
+        c.b2 = static_cast<float>((1.0 - alphaA)  * a0inv);
+        c.a1 = static_cast<float>((-2.0 * cw)     * a0inv);
+        c.a2 = static_cast<float>((1.0 - alphaOA) * a0inv);
         break;
     }
     case FilterType::LOWSHELF: {
-        float sqA = std::sqrt(A);
-        float alphaS = sw / 2.0f * std::sqrt((A + 1.0f/A) * (1.0f/Q - 1.0f) + 2.0f);
-        float a0inv = 1.0f / (  (A+1) + (A-1)*cw + 2*sqA*alphaS );
-        c.b0 = A * ( (A+1) - (A-1)*cw + 2*sqA*alphaS ) * a0inv;
-        c.b1 = 2*A * ( (A-1) - (A+1)*cw )               * a0inv;
-        c.b2 = A * ( (A+1) - (A-1)*cw - 2*sqA*alphaS ) * a0inv;
-        c.a1 = -2   * ( (A-1) + (A+1)*cw )               * a0inv;
-        c.a2 = (       (A+1) + (A-1)*cw - 2*sqA*alphaS ) * a0inv;
+        // Use Q directly via alpha = sin(w0)/(2Q) to match Equalizer APO / AutoEQ
+        double sqA = std::sqrt(A);
+        double a0inv = 1.0 / ( (A+1.0) + (A-1.0)*cw + 2.0*sqA*alpha );
+        c.b0 = static_cast<float>(A * ( (A+1.0) - (A-1.0)*cw + 2.0*sqA*alpha ) * a0inv);
+        c.b1 = static_cast<float>(2.0*A * ( (A-1.0) - (A+1.0)*cw )             * a0inv);
+        c.b2 = static_cast<float>(A * ( (A+1.0) - (A-1.0)*cw - 2.0*sqA*alpha ) * a0inv);
+        c.a1 = static_cast<float>(-2.0 * ( (A-1.0) + (A+1.0)*cw )              * a0inv);
+        c.a2 = static_cast<float>((      (A+1.0) + (A-1.0)*cw - 2.0*sqA*alpha ) * a0inv);
         break;
     }
     case FilterType::HIGHSHELF: {
-        float sqA = std::sqrt(A);
-        float alphaS = sw / 2.0f * std::sqrt((A + 1.0f/A) * (1.0f/Q - 1.0f) + 2.0f);
-        float a0inv = 1.0f / ( (A+1) - (A-1)*cw + 2*sqA*alphaS );
-        c.b0 = A * ( (A+1) + (A-1)*cw + 2*sqA*alphaS ) * a0inv;
-        c.b1 = -2*A * ( (A-1) + (A+1)*cw )              * a0inv;
-        c.b2 = A * ( (A+1) + (A-1)*cw - 2*sqA*alphaS ) * a0inv;
-        c.a1 = 2    * ( (A-1) - (A+1)*cw )              * a0inv;
-        c.a2 = (       (A+1) - (A-1)*cw - 2*sqA*alphaS ) * a0inv;
+        // Use Q directly via alpha = sin(w0)/(2Q) to match Equalizer APO / AutoEQ
+        double sqA = std::sqrt(A);
+        double a0inv = 1.0 / ( (A+1.0) - (A-1.0)*cw + 2.0*sqA*alpha );
+        c.b0 = static_cast<float>(A * ( (A+1.0) + (A-1.0)*cw + 2.0*sqA*alpha ) * a0inv);
+        c.b1 = static_cast<float>(-2.0*A * ( (A-1.0) + (A+1.0)*cw )            * a0inv);
+        c.b2 = static_cast<float>(A * ( (A+1.0) + (A-1.0)*cw - 2.0*sqA*alpha ) * a0inv);
+        c.a1 = static_cast<float>(2.0 * ( (A-1.0) - (A+1.0)*cw )               * a0inv);
+        c.a2 = static_cast<float>((      (A+1.0) - (A-1.0)*cw - 2.0*sqA*alpha ) * a0inv);
         break;
     }
     case FilterType::LOWPASS: {
-        float a0inv = 1.0f / (1.0f + alpha);
-        c.b0 = (1.0f - cw) / 2.0f * a0inv;
-        c.b1 = (1.0f - cw)         * a0inv;
-        c.b2 = (1.0f - cw) / 2.0f * a0inv;
-        c.a1 = -2.0f * cw          * a0inv;
-        c.a2 = (1.0f - alpha)      * a0inv;
+        double a0inv = 1.0 / (1.0 + alpha);
+        c.b0 = static_cast<float>((1.0 - cw) / 2.0 * a0inv);
+        c.b1 = static_cast<float>((1.0 - cw)       * a0inv);
+        c.b2 = static_cast<float>((1.0 - cw) / 2.0 * a0inv);
+        c.a1 = static_cast<float>(-2.0 * cw        * a0inv);
+        c.a2 = static_cast<float>((1.0 - alpha)    * a0inv);
         break;
     }
     case FilterType::HIGHPASS: {
-        float a0inv = 1.0f / (1.0f + alpha);
-        c.b0 =  (1.0f + cw) / 2.0f * a0inv;
-        c.b1 = -(1.0f + cw)         * a0inv;
-        c.b2 =  (1.0f + cw) / 2.0f * a0inv;
-        c.a1 = -2.0f * cw           * a0inv;
-        c.a2 = (1.0f - alpha)       * a0inv;
+        double a0inv = 1.0 / (1.0 + alpha);
+        c.b0 = static_cast<float>( (1.0 + cw) / 2.0 * a0inv);
+        c.b1 = static_cast<float>(-(1.0 + cw)       * a0inv);
+        c.b2 = static_cast<float>( (1.0 + cw) / 2.0 * a0inv);
+        c.a1 = static_cast<float>(-2.0 * cw         * a0inv);
+        c.a2 = static_cast<float>((1.0 - alpha)     * a0inv);
         break;
     }
     }

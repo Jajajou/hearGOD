@@ -15,7 +15,9 @@ HearGodAudioProcessor::HearGodAudioProcessor(AudioConfig cfg)
     , swapLR_(config_.swapLR)
     , aliveFlag_(std::make_shared<std::atomic<bool>>(true))
     , limiter_(48000.0)
-{}
+{
+    currentEngine_->setChannelMap(channelMap_);
+}
 
 HearGodAudioProcessor::~HearGodAudioProcessor()
 {
@@ -36,6 +38,8 @@ void HearGodAudioProcessor::setEngine(std::shared_ptr<NUOLSEngine> engine)
     std::shared_ptr<NUOLSEngine> old;
     {
         std::lock_guard<std::mutex> lock(controlMutex_);
+        if (engine)
+            engine->setChannelMap(channelMap_);
         old = std::move(currentEngine_);
         currentEngine_ = std::move(engine);
         rtEngine_.store(currentEngine_.get(), std::memory_order_seq_cst);
@@ -47,6 +51,14 @@ void HearGodAudioProcessor::setEngine(std::shared_ptr<NUOLSEngine> engine)
         pruneRetiredLocked();
     }
     // If callback was idle (even seq), `old` is destroyed here on control thread.
+}
+
+void HearGodAudioProcessor::setChannelMap(const ChannelMap& map)
+{
+    std::lock_guard<std::mutex> lock(controlMutex_);
+    channelMap_ = map;
+    if (currentEngine_)
+        currentEngine_->setChannelMap(map);
 }
 
 void HearGodAudioProcessor::setEQ(std::shared_ptr<BiquadChain> eq)

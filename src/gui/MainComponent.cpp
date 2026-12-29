@@ -1,4 +1,5 @@
 #include "MainComponent.h"
+#include "WindowVisibility.h"
 #include <cmath>
 
 namespace hearGOD {
@@ -25,12 +26,13 @@ MainComponent::MainComponent()
     setupDeviceManager();
     setupControls();
     restoreState();
-    startTimerHz(50);
+    startTimerHz(30);
 }
 
 MainComponent::~MainComponent()
 {
     stopTimer();
+    sofaLoadGen_->fetch_add(1, std::memory_order_relaxed);
     processor_.onSampleRateChanged = nullptr;
     saveState();
     deviceManager_.removeChangeListener(this);
@@ -42,43 +44,69 @@ void MainComponent::timerCallback()
     processor_.pruneRetired();
     const auto& m = processor_.metrics();
 
-    // Feed per-channel peaks to multi-meter
-    for (int i = 0; i < MAX_CHANNELS; ++i)
-        multiMeter_.setInputPeak(i, m.inputPeak[i].load(std::memory_order_relaxed));
-
-    multiMeter_.setBinauralPeak(
-        m.binauralPeakL.load(std::memory_order_relaxed),
-        m.binauralPeakR.load(std::memory_order_relaxed));
-
     const int xruns = m.xrunCount.load(std::memory_order_relaxed);
-    xrunLabel_.setText("Xruns: " + juce::String(xruns), juce::dontSendNotification);
-    xrunLabel_.setColour(juce::Label::textColourId,
-                         juce::Colour(xruns == 0 ? kGreen : kRed));
     if (xruns > lastXruns_) {
         logPanel_.log("Xrun detected (total: " + juce::String(xruns) + ")",
                       LogPanel::Level::Warn);
         lastXruns_ = xruns;
     }
 
-    if (auto* dev = deviceManager_.getCurrentAudioDevice()) {
-        const double sr      = dev->getCurrentSampleRate();
-        const int    frames  = processor_.config().bufferFrames;
-        const double latMs   = sr > 0.0 ? (frames / sr) * 1000.0 : 0.0;
-        latencyLabel_.setText(juce::String(latMs, 1) + " ms  |  "
-                              + juce::String(frames) + " frames  |  "
-                              + juce::String(static_cast<int>(sr)) + " Hz",
-                              juce::dontSendNotification);
+    // Keep audio head-tracking rotation running even when the window is hidden.
+    if (trackingCtl_)
+        trackingCtl_->update();
+
+    // Skip all GUI updates, FFT spectrum, and meter smoothing/repaints when hidden/minimized/occluded.
+    if (isWindowOccluded(this)) {
+        eqGraph_.drainStaleSamples();
+        return;
     }
 
-    // Head tracking: call update() + show pose or "no signal"
+    // Feed per-channel peaks to multi-meter and advance 30 Hz ballistics.
+    for (int i = 0; i < MAX_CHANNELS; ++i)
+        multiMeter_.setInputPeak(i, m.inputPeak[static_cast<size_t>(i)].load(std::memory_order_relaxed));
+
+    multiMeter_.setBinauralPeak(
+        m.binauralPeakL.load(std::memory_order_relaxed),
+        m.binauralPeakR.load(std::memory_order_relaxed));
+    multiMeter_.tick();
+
+    eqGraph_.updateSpectrumIfReady();
+
+    if (xruns != lastDisplayedXruns_) {
+        xrunLabel_.setText("Xruns: " + juce::String(xruns), juce::dontSendNotification);
+        xrunLabel_.setColour(juce::Label::textColourId,
+                             juce::Colour(xruns == 0 ? kGreen : kRed));
+        lastDisplayedXruns_ = xruns;
+    }
+
+    if (auto* dev = deviceManager_.getCurrentAudioDevice()) {
+        const double sr     = dev->getCurrentSampleRate();
+        const int    frames = processor_.config().bufferFrames;
+        if (std::abs(sr - lastDisplayedSr_) > 0.1 || frames != lastDisplayedFrames_) {
+            const double latMs = sr > 0.0 ? (frames / sr) * 1000.0 : 0.0;
+            latencyLabel_.setText(juce::String(latMs, 1) + " ms  |  "
+                                  + juce::String(frames) + " frames  |  "
+                                  + juce::String(static_cast<int>(sr)) + " Hz",
+                                  juce::dontSendNotification);
+            lastDisplayedSr_     = sr;
+            lastDisplayedFrames_ = frames;
+        }
+    }
+
+    // Head tracking UI readout (only update button text when it changes)
     if (trackingCtl_) {
-        trackingCtl_->update();
+        juce::String htText;
         if (headTracker_.isReceiving()) {
             const auto p = headTracker_.getPose();
-            headTrackBtn_.setButtonText(
-                juce::String::formatted("Y%.0f P%.0f", p.yaw, p.pitch));
+            htText = juce::String::formatted("Y%.0f P%.0f", p.yaw, p.pitch);
         } else if (headTracker_.isRunning()) {
-            headTrackBtn_.setButtonText("No Signal");
+            htText = "No Signal";
+        } else {
+            lastHeadTrackText_.clear();
+        }
+        if (htText.isNotEmpty() && htText != lastHeadTrackText_) {
+            headTrackBtn_.setButtonText(htText);
+            lastHeadTrackText_ = htText;
         }
     }
 }
@@ -173,7 +201,8 @@ void MainComponent::paint(juce::Graphics& g)
     g.drawText("hearGOD", 50, 12, 120, 28, juce::Justification::centredLeft);
     g.setColour(juce::Colour(kMuted));
     g.setFont(juce::Font(juce::FontOptions{}.withHeight(10.0f)));
-    g.drawText("v0.1.0", 152, 16, 40, 16, juce::Justification::centredLeft);
+    g.drawText(juce::String("v") + JUCE_APPLICATION_VERSION_STRING,
+               152, 16, 56, 16, juce::Justification::centredLeft);
 
     // Column dividers
     const int leftEdge  = kLeftW;
