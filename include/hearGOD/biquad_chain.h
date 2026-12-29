@@ -29,7 +29,7 @@ public:
     // data: L0 R0 L1 R1 ... (2 * numFrames floats)
     void processStereoInterleaved(float* data, int numFrames);
 
-    bool isEmpty() const { return coeffs_.empty(); }
+    bool isEmpty() const { return coeffs_.empty() && preampLinear_ == 1.0f; }
 
     ~BiquadChain();
 

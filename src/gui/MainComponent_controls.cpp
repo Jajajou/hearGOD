@@ -131,6 +131,45 @@ void MainComponent::setupControls()
     };
     addAndMakeVisible(targetCurveBtn_);
 
+    // Calc EQ (AutoEQ optimizer: Raw FR -> Target)
+    calcEqBtn_.setButtonText("Calc EQ");
+    calcEqBtn_.setTooltip("Optimize Parametric EQ from Raw FR to Target");
+    calcEqBtn_.setColour(juce::TextButton::buttonColourId,  juce::Colour(kAccent));
+    calcEqBtn_.setColour(juce::TextButton::textColourOffId, juce::Colour(0xFFFFFFFF));
+    calcEqBtn_.onClick = [this] { calculateAutoEQ(); };
+    addAndMakeVisible(calcEqBtn_);
+
+    // Loudness-matched A/B comparison controls (shortcut: 'B')
+    abToggleBtn_.setButtonText("Bypass");
+    abToggleBtn_.setTooltip("Toggle loudness-matched A/B comparison (shortcut: B)");
+    abToggleBtn_.setColour(juce::TextButton::buttonColourId,  juce::Colour(kElevated));
+    abToggleBtn_.setColour(juce::TextButton::textColourOffId, juce::Colour(kText));
+    abToggleBtn_.onClick = [this] { toggleABComparison(); };
+    addAndMakeVisible(abToggleBtn_);
+
+    abSetABtn_.setButtonText("Set A");
+    abSetABtn_.setTooltip("Store active EQ preset in slot A");
+    abSetABtn_.setColour(juce::TextButton::buttonColourId,  juce::Colour(kElevated));
+    abSetABtn_.setColour(juce::TextButton::textColourOffId, juce::Colour(kText));
+    abSetABtn_.onClick = [this] { setABSlot(false); };
+    addAndMakeVisible(abSetABtn_);
+
+    abSetBBtn_.setButtonText("Set B");
+    abSetBBtn_.setTooltip("Store active EQ preset in slot B");
+    abSetBBtn_.setColour(juce::TextButton::buttonColourId,  juce::Colour(kElevated));
+    abSetBBtn_.setColour(juce::TextButton::textColourOffId, juce::Colour(kText));
+    abSetBBtn_.onClick = [this] { setABSlot(true); };
+    addAndMakeVisible(abSetBBtn_);
+
+    abBypassBtn_.setButtonText("Bypass");
+    abBypassBtn_.setTooltip("Loudness-matched EQ bypass");
+    abBypassBtn_.setColour(juce::TextButton::buttonColourId,  juce::Colour(kElevated));
+    abBypassBtn_.setColour(juce::TextButton::textColourOffId, juce::Colour(kMuted));
+    abBypassBtn_.onClick = [this] {
+        setABState(abState_ == ABState::Bypass ? ABState::A : ABState::Bypass);
+    };
+    addAndMakeVisible(abBypassBtn_);
+
     // Norm Hz combo
     normFreqCombo_.setColour(juce::ComboBox::backgroundColourId, juce::Colour(0xFF1C1C23));
     normFreqCombo_.setColour(juce::ComboBox::textColourId,       juce::Colour(0xFFE4E4E7));

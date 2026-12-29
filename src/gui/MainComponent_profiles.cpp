@@ -43,12 +43,12 @@ void MainComponent::removeActiveEQProfile()
         eqProfileCombo_.addItem(eqProfiles_[i].name, i + 1);
 
     activeProfileIdx_ = -1;
-    processor_.setEQ(std::make_shared<BiquadChain>());
+    hasPresetA_ = false;
+    eqPresetA_  = {};
+    eqLabelA_.clear();
     lastEqPath_ = {};
     if (props_) props_->removeValue("eqPath");
-    eqGraph_.clearPreset();
-    eqStatusLabel_.setText("No EQ preset", juce::dontSendNotification);
-    eqStatusLabel_.setColour(juce::Label::textColourId, juce::Colour(kMuted));
+    applyActiveABPreset();
     if (removedPath.isNotEmpty()) {
         deviceProfiles_.removeJackProfile(removedPath.toStdString());
         const juce::String curOut = currentOutputDeviceName();
@@ -85,6 +85,7 @@ void MainComponent::selectEQProfile(int idx)
 
     // Restore raw FR
     eqGraph_.clearRawFR();
+    currentRawFR_.clear();
     lastRawFRPath_ = {};
     if (p.rawFRPath.isNotEmpty()) {
         const juce::File f(p.rawFRPath);
@@ -93,6 +94,7 @@ void MainComponent::selectEQProfile(int idx)
 
     // Restore target
     eqGraph_.clearTargetCurve();
+    currentTarget_.clear();
     lastTargetPath_ = {};
     if (p.targetPath.isNotEmpty()) {
         const juce::File f(p.targetPath);
@@ -193,13 +195,18 @@ void MainComponent::bypassEQFromTray()
 {
     activeProfileIdx_ = -1;
     eqProfileCombo_.setSelectedId(0, juce::dontSendNotification);
-    processor_.setEQ(std::make_shared<BiquadChain>());
+    hasPresetA_ = false;
+    hasPresetB_ = false;
+    eqPresetA_  = {};
+    eqPresetB_  = {};
+    eqLabelA_.clear();
+    eqLabelB_.clear();
     lastEqPath_.clear();
     if (props_) {
         props_->removeValue("eqPath");
         props_->saveIfNeeded();
     }
-    eqGraph_.clearPreset();
+    applyActiveABPreset();
     eqStatusLabel_.setText("EQ bypassed", juce::dontSendNotification);
     eqStatusLabel_.setColour(juce::Label::textColourId, juce::Colour(kMuted));
     statusBar_.setText("EQ bypassed", juce::dontSendNotification);
