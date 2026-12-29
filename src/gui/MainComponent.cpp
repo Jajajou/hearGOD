@@ -22,6 +22,7 @@ MainComponent::MainComponent()
     props_ = std::make_unique<juce::PropertiesFile>(propsOptions_);
 
     setSize(1100, 680);
+    setWantsKeyboardFocus(true);
     processor_.onSampleRateChanged = [this](double sr) { handleSampleRateChanged(sr); };
     setupDeviceManager();
     setupControls();
@@ -182,15 +183,17 @@ void MainComponent::resized()
     // Centre: EQ controls + graph
     auto c = centre.reduced(8);
 
-    // Row 1: profile combo + add/remove/save + Raw FR + Target + Load EQ
+    // Row 1: profile combo + add/remove/save + Raw FR + Target + Calc EQ + Load EQ
     auto row1 = c.removeFromTop(26);
-    eqBrowseBtn_.setBounds(row1.removeFromRight(84));
+    eqBrowseBtn_.setBounds(row1.removeFromRight(74));
     row1.removeFromRight(4);
-    targetCurveBtn_.setBounds(row1.removeFromRight(68));
+    calcEqBtn_.setBounds(row1.removeFromRight(64));
     row1.removeFromRight(4);
-    rawFRBtn_.setBounds(row1.removeFromRight(72));
+    targetCurveBtn_.setBounds(row1.removeFromRight(64));
     row1.removeFromRight(4);
-    eqSaveProfileBtn_.setBounds(row1.removeFromRight(44));
+    rawFRBtn_.setBounds(row1.removeFromRight(68));
+    row1.removeFromRight(4);
+    eqSaveProfileBtn_.setBounds(row1.removeFromRight(42));
     row1.removeFromRight(2);
     eqRemoveProfileBtn_.setBounds(row1.removeFromRight(24));
     row1.removeFromRight(2);
@@ -198,18 +201,36 @@ void MainComponent::resized()
     row1.removeFromRight(4);
     eqProfileCombo_.setBounds(row1);
 
-    // Row 2: EQ status | Norm Hz | offset
+    // Row 2: EQ status | A/B controls | Norm Hz | offset
     c.removeFromTop(4);
     auto row2 = c.removeFromTop(22);
     rawFROffsetLabel_.setBounds(row2.removeFromRight(56));
-    rawFROffsetSlider_.setBounds(row2.removeFromRight(100));
-    row2.removeFromRight(8);
-    normFreqCombo_.setBounds(row2.removeFromRight(76));
+    rawFROffsetSlider_.setBounds(row2.removeFromRight(96));
+    row2.removeFromRight(6);
+    normFreqCombo_.setBounds(row2.removeFromRight(72));
+    row2.removeFromRight(6);
+    abBypassBtn_.setBounds(row2.removeFromRight(52));
+    row2.removeFromRight(2);
+    abSetBBtn_.setBounds(row2.removeFromRight(42));
+    row2.removeFromRight(2);
+    abSetABtn_.setBounds(row2.removeFromRight(42));
     row2.removeFromRight(4);
+    abToggleBtn_.setBounds(row2.removeFromRight(62));
+    row2.removeFromRight(6);
     eqStatusLabel_.setBounds(row2);
     c.removeFromTop(4);
 
     eqGraph_.setBounds(c);
+}
+
+bool MainComponent::keyPressed(const juce::KeyPress& key)
+{
+    const auto ch = key.getTextCharacter();
+    if (ch == 'b' || ch == 'B') {
+        toggleABComparison();
+        return true;
+    }
+    return false;
 }
 
 void MainComponent::paint(juce::Graphics& g)

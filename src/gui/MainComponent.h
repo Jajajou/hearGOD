@@ -11,6 +11,7 @@
 #include "hearGOD/device_profile_store.h"
 #include "hearGOD/sofa_loader.h"
 #include "hearGOD/peq_parser.h"
+#include "hearGOD/autoeq_optimizer.h"
 #include "hearGOD/nuols_engine.h"
 #include "hearGOD/dfe_compensator.h"
 #include "hearGOD/head_tracker.h"
@@ -34,6 +35,7 @@ public:
 
     void paint(juce::Graphics& g) override;
     void resized() override;
+    bool keyPressed(const juce::KeyPress& key) override;
 
     // TrayController accessors
     std::vector<TrayProfileItem> getTrayEQProfiles() const;
@@ -62,15 +64,33 @@ private:
     juce::TextButton eqRemoveProfileBtn_;
     juce::TextButton eqSaveProfileBtn_;
     juce::TextButton eqBrowseBtn_;
+    juce::TextButton calcEqBtn_;
     juce::TextButton targetCurveBtn_;
     juce::TextButton rawFRBtn_;
+    juce::TextButton abToggleBtn_;
+    juce::TextButton abSetABtn_;
+    juce::TextButton abSetBBtn_;
+    juce::TextButton abBypassBtn_;
     juce::ComboBox   normFreqCombo_;
     juce::Slider     rawFROffsetSlider_;
     juce::Label      rawFROffsetLabel_;
     juce::Label      eqStatusLabel_;
     std::unique_ptr<juce::FileChooser> eqFileChooser_;
+    std::unique_ptr<juce::FileChooser> autoEqSaveChooser_;
     std::unique_ptr<juce::FileChooser> targetFileChooser_;
     std::unique_ptr<juce::FileChooser> rawFRFileChooser_;
+
+    FRCurve currentRawFR_;
+    FRCurve currentTarget_;
+
+    enum class ABState { A, B, Bypass };
+    ABState      abState_    = ABState::A;
+    PEQPreset    eqPresetA_;
+    PEQPreset    eqPresetB_;
+    bool         hasPresetA_ = false;
+    bool         hasPresetB_ = false;
+    juce::String eqLabelA_;
+    juce::String eqLabelB_;
 
     struct EQProfile {
         juce::String name;
@@ -167,6 +187,11 @@ private:
     void saveActiveProfile();
     void loadTargetCurve(const juce::File& f);
     void loadRawFR(const juce::File& f);
+    void calculateAutoEQ();
+    void toggleABComparison();
+    void setABSlot(bool isB);
+    void setABState(ABState state);
+    void applyActiveABPreset();
     std::vector<std::pair<float, float>> parseFRFile(const juce::File& f);
 
     static constexpr int kLeftW   = 240;

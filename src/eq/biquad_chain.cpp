@@ -117,7 +117,14 @@ void BiquadChain::rebuildSetup()
 
 void BiquadChain::processStereoInterleaved(float* data, int numFrames)
 {
-    if (!setup_ || coeffs_.empty() || !data || numFrames <= 0) return;
+    if (!data || numFrames <= 0) return;
+
+    if (!setup_ || coeffs_.empty()) {
+        if (preampLinear_ != 1.0f) {
+            vDSP_vsmul(data, 1, &preampLinear_, data, 1, static_cast<vDSP_Length>(numFrames) * 2);
+        }
+        return;
+    }
 
     // Stack buffers — no heap in RT path. Chunk by MAX_BUFFER_FRAMES so large blocks never overflow.
     float L[MAX_BUFFER_FRAMES], R[MAX_BUFFER_FRAMES];

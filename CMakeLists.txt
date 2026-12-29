@@ -53,6 +53,7 @@ set(CORE_SOURCES
     src/io/head_tracker.cpp
     src/eq/biquad_chain.cpp
     src/eq/peq_parser.cpp
+    src/eq/autoeq_optimizer.cpp
     src/config/config_file.cpp
     src/config/device_profile_store.cpp
 )
@@ -133,6 +134,7 @@ if(BUILD_TESTING)
         tests/test_ear_safety.cpp
         tests/test_xrun_tracker.cpp
         tests/test_daily_driver.cpp
+        tests/test_autoeq.cpp
         src/gui/HearGodAudioProcessor.cpp
         src/gui/LaunchAgentHelper.cpp
     )

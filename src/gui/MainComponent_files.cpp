@@ -165,23 +165,201 @@ void MainComponent::loadEQ(const juce::File& f)
         return;
     }
 
-    auto eq = std::make_shared<BiquadChain>();
-    eq->setFilters(buildCoeffs(*preset, static_cast<float>(sr)));
-    eq->setPreamp(preset->preampDb);
-    processor_.setEQ(std::move(eq));
-
-    eqGraph_.setPreset(*preset, static_cast<float>(sr));
-    eqStatusLabel_.setText(
-        juce::String((int)preset->filters.size()) + " filters, preamp " +
-        juce::String(preset->preampDb, 1) + " dB",
-        juce::dontSendNotification);
-    eqStatusLabel_.setColour(juce::Label::textColourId, juce::Colour(kGreen));
+    eqPresetA_  = *preset;
+    hasPresetA_ = true;
+    eqLabelA_   = f.getFileNameWithoutExtension();
+    abState_    = ABState::A;
     lastEqPath_ = f.getFullPathName();
+    applyActiveABPreset();
     recordEQForCurrentOutputDevice(f);
     statusBar_.setText("EQ loaded: " + f.getFileName(), juce::dontSendNotification);
     logPanel_.log("EQ loaded: " + f.getFileName());
     logPanel_.log("  " + juce::String((int)preset->filters.size()) +
                   " filters  |  preamp " + juce::String(preset->preampDb, 1) + " dB");
+}
+
+void MainComponent::applyActiveABPreset()
+{
+    const float sr = static_cast<float>(activeSampleRate());
+
+    auto makeMatchedChain = [&](const PEQPreset& active, const PEQPreset& other,
+                                float& appliedOffsetDb) -> PEQPreset {
+        // Compute mid-band loudness offset; only attenuate the louder slot so net peak never exceeds 0 dBFS.
+        const float diffDb = computeLoudnessMatchGainDb(other, active, sr);
+        appliedOffsetDb = (diffDb < 0.0f) ? diffDb : 0.0f;
+
+        PEQPreset effective = active;
+        effective.preampDb += appliedOffsetDb;
+
+        auto eq = std::make_shared<BiquadChain>();
+        eq->setFilters(buildCoeffs(effective, sr));
+        eq->setPreamp(effective.preampDb);
+        processor_.setEQ(std::move(eq));
+        return effective;
+    };
+
+    const bool hasAny = hasPresetA_ || hasPresetB_;
+    if (!hasAny) {
+        abState_ = ABState::Bypass;
+        abToggleBtn_.setButtonText("Bypass");
+        abToggleBtn_.setColour(juce::TextButton::buttonColourId, juce::Colour(0xFF2A2A35));
+        abBypassBtn_.setColour(juce::TextButton::buttonColourId, juce::Colour(0xFF2A2A35));
+        processor_.setEQ(std::make_shared<BiquadChain>());
+        eqGraph_.clearPreset();
+        eqStatusLabel_.setText("No EQ preset", juce::dontSendNotification);
+        eqStatusLabel_.setColour(juce::Label::textColourId, juce::Colour(0xFF71717A));
+        return;
+    }
+
+    if (abState_ == ABState::B && !hasPresetB_)
+        abState_ = hasPresetA_ ? ABState::A : ABState::Bypass;
+    if (abState_ == ABState::A && !hasPresetA_)
+        abState_ = hasPresetB_ ? ABState::B : ABState::Bypass;
+
+    const PEQPreset flatBypass{};
+    float matchOffsetDb = 0.0f;
+    PEQPreset effective;
+
+    if (abState_ == ABState::A) {
+        const PEQPreset& peer = hasPresetB_ ? eqPresetB_ : flatBypass;
+        effective = makeMatchedChain(eqPresetA_, peer, matchOffsetDb);
+        abToggleBtn_.setButtonText("A");
+        abToggleBtn_.setColour(juce::TextButton::buttonColourId, juce::Colour(0xFF5A3FA0));
+        abBypassBtn_.setColour(juce::TextButton::buttonColourId, juce::Colour(0xFF1C1C23));
+        eqGraph_.setPreset(effective, sr);
+        juce::String msg = "[A] " + juce::String((int)effective.filters.size()) +
+                           " filters, preamp " + juce::String(effective.preampDb, 1) + " dB";
+        if (std::abs(matchOffsetDb) > 0.05f)
+            msg += " (match " + juce::String(matchOffsetDb, 1) + ")";
+        eqStatusLabel_.setText(msg, juce::dontSendNotification);
+        eqStatusLabel_.setColour(juce::Label::textColourId, juce::Colour(kGreen));
+    } else if (abState_ == ABState::B) {
+        const PEQPreset& peer = hasPresetA_ ? eqPresetA_ : flatBypass;
+        effective = makeMatchedChain(eqPresetB_, peer, matchOffsetDb);
+        abToggleBtn_.setButtonText("B");
+        abToggleBtn_.setColour(juce::TextButton::buttonColourId, juce::Colour(0xFF0E7490));
+        abBypassBtn_.setColour(juce::TextButton::buttonColourId, juce::Colour(0xFF1C1C23));
+        eqGraph_.setPreset(effective, sr);
+        juce::String msg = "[B] " + juce::String((int)effective.filters.size()) +
+                           " filters, preamp " + juce::String(effective.preampDb, 1) + " dB";
+        if (std::abs(matchOffsetDb) > 0.05f)
+            msg += " (match " + juce::String(matchOffsetDb, 1) + ")";
+        eqStatusLabel_.setText(msg, juce::dontSendNotification);
+        eqStatusLabel_.setColour(juce::Label::textColourId, juce::Colour(0xFF22D3EE));
+    } else {
+        const PEQPreset& ref = hasPresetA_ ? eqPresetA_ : eqPresetB_;
+        effective = makeMatchedChain(flatBypass, ref, matchOffsetDb);
+        abToggleBtn_.setButtonText("Bypass");
+        abToggleBtn_.setColour(juce::TextButton::buttonColourId, juce::Colour(0xFF2A2A35));
+        abBypassBtn_.setColour(juce::TextButton::buttonColourId, juce::Colour(0xFF5A3FA0));
+        eqGraph_.setPreset(effective, sr);
+        eqStatusLabel_.setText(
+            "[Bypass] loudness match " + juce::String(matchOffsetDb, 1) + " dB",
+            juce::dontSendNotification);
+        eqStatusLabel_.setColour(juce::Label::textColourId, juce::Colour(0xFFE4E4E7));
+    }
+}
+
+void MainComponent::toggleABComparison()
+{
+    if (!hasPresetA_ && !hasPresetB_) {
+        logPanel_.log("A/B: Load an EQ preset first", LogPanel::Level::Warn);
+        return;
+    }
+
+    if (hasPresetB_)
+        abState_ = (abState_ == ABState::A) ? ABState::B : ABState::A;
+    else
+        abState_ = (abState_ == ABState::A) ? ABState::Bypass : ABState::A;
+
+    applyActiveABPreset();
+}
+
+void MainComponent::setABState(ABState state)
+{
+    abState_ = state;
+    applyActiveABPreset();
+}
+
+void MainComponent::setABSlot(bool isB)
+{
+    if (!hasPresetA_ && !hasPresetB_) {
+        logPanel_.log("A/B: Load an EQ preset first", LogPanel::Level::Warn);
+        return;
+    }
+    const PEQPreset active = (abState_ == ABState::B && hasPresetB_) ? eqPresetB_ : eqPresetA_;
+    const juce::String activeLabel = (abState_ == ABState::B && eqLabelB_.isNotEmpty())
+                                         ? eqLabelB_ : eqLabelA_;
+    if (isB) {
+        eqPresetB_  = active;
+        hasPresetB_ = true;
+        eqLabelB_   = activeLabel;
+        logPanel_.log("A/B: Slot B set (" + eqLabelB_ + ")");
+    } else {
+        eqPresetA_  = active;
+        hasPresetA_ = true;
+        eqLabelA_   = activeLabel;
+        logPanel_.log("A/B: Slot A set (" + eqLabelA_ + ")");
+    }
+    applyActiveABPreset();
+}
+
+void MainComponent::calculateAutoEQ()
+{
+    if (currentRawFR_.empty() || currentTarget_.empty()) {
+        const juce::String missing =
+            (currentRawFR_.empty() && currentTarget_.empty()) ? "Raw FR and Target curve"
+            : (currentRawFR_.empty() ? "Raw FR" : "Target curve");
+        eqStatusLabel_.setText("Load " + missing + " first", juce::dontSendNotification);
+        eqStatusLabel_.setColour(juce::Label::textColourId, juce::Colour(kRed));
+        statusBar_.setText("Calc EQ needs " + missing, juce::dontSendNotification);
+        logPanel_.log("Calc EQ: missing " + missing, LogPanel::Level::Warn);
+        return;
+    }
+
+    AutoEQOptions opts;
+    opts.sampleRate = static_cast<float>(activeSampleRate());
+    const PEQPreset preset = optimizePEQ(currentRawFR_, currentTarget_, opts);
+    if (preset.filters.empty()) {
+        eqStatusLabel_.setText("Curves already match (0 filters)", juce::dontSendNotification);
+        logPanel_.log("Calc EQ: curves already match (0 filters)");
+        return;
+    }
+
+    const juce::File rawFile(lastRawFRPath_);
+    const juce::File targetFile(lastTargetPath_);
+    const juce::String rawBase = rawFile.existsAsFile()
+        ? rawFile.getFileNameWithoutExtension() : juce::String("custom");
+    const juce::String tgtBase = targetFile.existsAsFile()
+        ? targetFile.getFileNameWithoutExtension() : juce::String("target");
+
+    const std::string comment =
+        ("Generated by hearGOD AutoEQ: " + rawBase + " -> " + tgtBase).toStdString();
+    const std::string text = formatPEQ(preset, comment);
+
+    const juce::File defaultFile = rawFile.existsAsFile()
+        ? rawFile.getParentDirectory().getChildFile(rawBase + "_autoeq.txt")
+        : juce::File::getSpecialLocation(juce::File::userHomeDirectory).getChildFile("autoeq.txt");
+
+    autoEqSaveChooser_ = std::make_unique<juce::FileChooser>(
+        "Save AutoEQ preset", defaultFile, "*.txt");
+    juce::Component::SafePointer<MainComponent> safeThis(this);
+    autoEqSaveChooser_->launchAsync(
+        juce::FileBrowserComponent::saveMode
+        | juce::FileBrowserComponent::canSelectFiles
+        | juce::FileBrowserComponent::warnAboutOverwriting,
+        [safeThis, text](const juce::FileChooser& fc) {
+            if (!safeThis) return;
+            const auto outFile = fc.getResult();
+            if (outFile == juce::File{}) return;
+            if (!outFile.replaceWithText(juce::String(text))) {
+                safeThis->logPanel_.log("Failed to save AutoEQ: " + outFile.getFileName(),
+                                        LogPanel::Level::Error);
+                return;
+            }
+            safeThis->addEQProfile(outFile);
+            safeThis->logPanel_.log("AutoEQ saved & loaded: " + outFile.getFileName());
+        });
 }
 
 std::vector<std::pair<float, float>> MainComponent::parseFRFile(const juce::File& f)
@@ -215,6 +393,7 @@ void MainComponent::loadRawFR(const juce::File& f)
         return;
     }
     lastRawFRPath_ = f.getFullPathName();
+    currentRawFR_  = pts;
     eqGraph_.setRawFR(std::move(pts));
     logPanel_.log("Raw FR loaded: " + f.getFileName());
     if (props_) {
@@ -232,6 +411,7 @@ void MainComponent::loadTargetCurve(const juce::File& f)
         return;
     }
     lastTargetPath_ = f.getFullPathName();
+    currentTarget_  = pts;
     eqGraph_.setTargetCurve(std::move(pts));
     logPanel_.log("Target loaded: " + f.getFileName());
     if (props_) {

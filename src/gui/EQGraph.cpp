@@ -1,4 +1,5 @@
 #include "EQGraph.h"
+#include "hearGOD/autoeq_optimizer.h"
 #include <cmath>
 #include <algorithm>
 #include <Accelerate/Accelerate.h>
@@ -201,20 +202,6 @@ void EQGraph::ensureLuts(int width)
         specBinLut_    = buildSpecBinLut(freqLut_, eqSampleRate_, kSpecBins);
         lutSampleRate_ = eqSampleRate_;
     }
-}
-
-static float biquadMagnitudeDb(const BiquadCoeff& c, float freqHz, float sr) noexcept
-{
-    const float w    = 2.0f * juce::MathConstants<float>::pi * freqHz / sr;
-    const float cosw = std::cos(w), cos2w = std::cos(2.0f * w);
-    const float sinw = std::sin(w), sin2w = std::sin(2.0f * w);
-    const float nR   = c.b0 + c.b1 * cosw + c.b2 * cos2w;
-    const float nI   = -(c.b1 * sinw + c.b2 * sin2w);
-    const float dR   = 1.0f + c.a1 * cosw + c.a2 * cos2w;
-    const float dI   = -(c.a1 * sinw + c.a2 * sin2w);
-    const float d    = dR * dR + dI * dI;
-    if (d < 1e-12f) return 0.0f;
-    return 10.0f * std::log10((nR * nR + nI * nI) / d);
 }
 
 void EQGraph::recomputeMagnitudes(int width)
