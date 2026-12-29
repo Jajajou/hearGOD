@@ -80,7 +80,7 @@ Bước 2, chỉ khi có hụt thật: dùng thiết bị gộp (Aggregate Devic
 App đã có đường đo của tai nghe (Raw FR) và đường đích (Target). Thêm một nút "Tính EQ": tìm 10 bộ lọc để đường đo khớp đường đích, tự đặt preamp, lưu ra `.txt` cùng định dạng. Không cần qua web rồi tải file về.
 Kèm **so sánh A/B cùng độ to**: bấm một phím để đổi giữa hai EQ hoặc tắt EQ. Không cân độ to thì tai luôn chọn bản to hơn.
 
-### 7. Thiết kế lại giao diện (đang chờ chọn 1 trong 2 mẫu HTML — #10)
+### 7. Thiết kế lại giao diện (đã xong Hướng B — Focus Deck — #10)
 
 Làm sau mục 1, 3 và 5, vì ba mục đó đổi nội dung màn hình. Những điều thấy trên ảnh chụp:
 - Nút dùng mỗi ngày (đổi EQ, chế độ) to bằng nút dùng một lần (Raw FR, Target, Browse).
@@ -116,6 +116,5 @@ Nếu còn muốn: dùng Vision có sẵn trong macOS (`VNDetectFaceRectanglesRe
 
 ## Đang mở
 
-1. Thiết kế lại giao diện (#10): chọn Hướng A hoặc Hướng B từ 2 file HTML để triển khai C++.
-2. Nghe kiểm chứng `Xruns` (#7 Bước 2) và đo `check.sh cpu` / `check.sh shot` trên bản app mới khi bạn rảnh.
-3. Hai file sửa dở ở nhánh gốc (`MainComponent.cpp`, `MainComponent_device.cpp`) và `package.json`/`package-lock.json` (`headroom-ai`).
+1. Nghe kiểm chứng `Xruns` (#7 Bước 2) và đo `check.sh cpu` / `check.sh shot` trên bản app mới khi bạn rảnh (hoặc tự chạy `scripts/install_app.sh` nếu muốn cập nhật `/Applications/hearGOD.app`).
+2. Hai file sửa dở ở nhánh gốc (`MainComponent.cpp`, `MainComponent_device.cpp`) và `package.json`/`package-lock.json` (`headroom-ai`).

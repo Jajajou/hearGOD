@@ -4,58 +4,40 @@
 
 namespace hearGOD {
 
-static constexpr uint32_t kBg      = 0xFF141418;
-static constexpr uint32_t kSurface = 0xFF1C1C23;
-static constexpr uint32_t kBorder  = 0xFF2A2A35;
-static constexpr uint32_t kAccent  = 0xFF7C5CBF;
-static constexpr uint32_t kText    = 0xFFE4E4E7;
-static constexpr uint32_t kMuted   = 0xFF71717A;
+static constexpr uint32_t kCardBg  = 0xFF1A1D26;
+static constexpr uint32_t kBorder  = 0xFF272B38;
+static constexpr uint32_t kAccent  = 0xFF6D4AFF;
+static constexpr uint32_t kText    = 0xFFF1F5F9;
+static constexpr uint32_t kMuted   = 0xFF8A94A6;
 static constexpr uint32_t kGreen   = 0xFF22C55E;
+static constexpr uint32_t kCyan    = 0xFF22D3EE;
 static constexpr uint32_t kRed     = 0xFFEF4444;
 static constexpr uint32_t kLFE     = 0xFF8B5CF6;
 
 HRIRPanel::HRIRPanel()
+    : titleFont_(juce::FontOptions{}.withHeight(11.5f).withStyle("Bold"))
+    , tagFont_(juce::FontOptions{}.withHeight(10.5f).withStyle("Bold"))
 {
     setChannelLayout(defaultAtmos916Layout(), MAX_CHANNELS);
-    browseBtn_.setButtonText("Browse...");
+
+    browseBtn_.setButtonText("Change SOFA");
     browseBtn_.onClick = [this] { openFilePicker(); };
-    browseBtn_.setColour(juce::TextButton::buttonColourId,  juce::Colour(kAccent));
+    browseBtn_.setColour(juce::TextButton::buttonColourId,  juce::Colour(0xFF262B38));
     browseBtn_.setColour(juce::TextButton::textColourOffId, juce::Colour(kText));
     addAndMakeVisible(browseBtn_);
 
-    styleLabel(sofaNameLabel_,   juce::Colour(kText),  11.0f, true);
-    styleLabel(sofaMetaLabel_,   juce::Colour(kMuted), 10.0f);
-    styleLabel(sofaStatusLabel_, juce::Colour(kMuted), 10.0f);
+    styleLabel(sofaNameLabel_,   juce::Colour(kText),  13.0f, true);
+    styleLabel(sofaMetaLabel_,   juce::Colour(kMuted), 11.5f);
+    styleLabel(sofaStatusLabel_, juce::Colour(kMuted), 11.5f);
     sofaNameLabel_.setText("No SOFA file loaded", juce::dontSendNotification);
     addAndMakeVisible(sofaNameLabel_);
     addAndMakeVisible(sofaMetaLabel_);
     addAndMakeVisible(sofaStatusLabel_);
 
-    // Master gain rotary
-    masterGainSlider_.setSliderStyle(juce::Slider::RotaryVerticalDrag);
-    masterGainSlider_.setRange(-40.0, 12.0, 0.1);
-    masterGainSlider_.setValue(0.0);
-    masterGainSlider_.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
-    masterGainSlider_.setColour(juce::Slider::thumbColourId,             juce::Colour(kAccent));
-    masterGainSlider_.setColour(juce::Slider::rotarySliderFillColourId,  juce::Colour(kAccent));
-    masterGainSlider_.setColour(juce::Slider::rotarySliderOutlineColourId, juce::Colour(kBorder));
-    masterGainSlider_.onValueChange = [this] {
-        const float db = (float)masterGainSlider_.getValue();
-        masterGainValueLabel_.setText(juce::String(db, 1) + "\ndB",
-                                      juce::dontSendNotification);
-        if (onMasterGainChanged) onMasterGainChanged(db);
-    };
-    addAndMakeVisible(masterGainSlider_);
-
-    styleLabel(masterGainValueLabel_, juce::Colour(kText), 13.0f, true);
-    masterGainValueLabel_.setText("0.0\ndB", juce::dontSendNotification);
-    masterGainValueLabel_.setJustificationType(juce::Justification::centred);
-    addAndMakeVisible(masterGainValueLabel_);
-
-    styleLabel(masterGainTitleLabel_, juce::Colour(kMuted), 9.5f);
-    masterGainTitleLabel_.setText("MASTER GAIN", juce::dontSendNotification);
-    masterGainTitleLabel_.setJustificationType(juce::Justification::centred);
-    addAndMakeVisible(masterGainTitleLabel_);
+    styleLabel(selectedSpeakerLabel_, juce::Colour(kMuted), 11.5f);
+    selectedSpeakerLabel_.setJustificationType(juce::Justification::centred);
+    selectedSpeakerLabel_.setText("Tap a speaker node to inspect angle", juce::dontSendNotification);
+    addAndMakeVisible(selectedSpeakerLabel_);
 }
 
 void HRIRPanel::styleLabel(juce::Label& l, juce::Colour c, float sz, bool bold)
@@ -81,45 +63,76 @@ void HRIRPanel::setChannelLayout(const ChannelMap& map, int activeChannels)
         });
     }
     numChannels_ = std::clamp(activeChannels, 1, MAX_CHANNELS);
+    nodeCenters_.assign(static_cast<size_t>(numChannels_), {});
+    if (selectedSlot_ >= numChannels_) selectedSlot_ = -1;
+    updateSelectedReadout();
     repaint();
 }
 
 void HRIRPanel::setChannelMapping(const std::vector<ChannelMappingRow>& rows)
 {
     rows_ = rows;
+    nodeCenters_.assign(rows_.size(), {});
     repaint();
 }
 
 void HRIRPanel::setNumChannels(int n)
 {
-    numChannels_ = n;
+    numChannels_ = std::clamp(n, 1, MAX_CHANNELS);
+    nodeCenters_.assign(static_cast<size_t>(numChannels_), {});
     repaint();
 }
 
 void HRIRPanel::setStereoMode(bool isStereo)
 {
-    stereoMode_ = isStereo;
-    repaint();
+    if (stereoMode_ != isStereo) {
+        stereoMode_ = isStereo;
+        repaint();
+    }
 }
 
-void HRIRPanel::setMasterGain(float db)
+void HRIRPanel::setInputPeak(int slot, float linear) noexcept
 {
-    masterGainSlider_.setValue(db, juce::dontSendNotification);
-    masterGainValueLabel_.setText(juce::String(db, 1) + "\ndB",
-                                  juce::dontSendNotification);
+    if (slot >= 0 && slot < MAX_CHANNELS)
+        rawPeaks_[static_cast<size_t>(slot)] = linear;
+}
+
+void HRIRPanel::tickPeaks()
+{
+    bool changed = false;
+    const int limit = std::min(numChannels_, MAX_CHANNELS);
+    for (int i = 0; i < limit; ++i) {
+        const auto idx = static_cast<size_t>(i);
+        const float peak = rawPeaks_[idx];
+        // Map [-55..0 dBFS] -> [0..1]
+        float norm = 0.0f;
+        if (peak > 0.0018f) {
+            const float db = 20.0f * std::log10(peak);
+            norm = std::clamp((db + 55.0f) / 55.0f, 0.0f, 1.0f);
+        }
+        const float next = (norm >= glow_[idx]) ? norm : glow_[idx] * 0.80f;
+        const float cleaned = (next < 0.01f) ? 0.0f : next;
+        if (std::abs(cleaned - glow_[idx]) > 0.015f) {
+            glow_[idx] = cleaned;
+            changed = true;
+        }
+    }
+    if (changed)
+        repaint();
 }
 
 void HRIRPanel::showSOFAInfo(const juce::String& path, int measurements,
-                              int irLength, int sampleRate)
+                             int irLength, int sampleRate)
 {
     const juce::File f(path);
     sofaNameLabel_.setText(f.getFileName(), juce::dontSendNotification);
     sofaMetaLabel_.setText(
-        juce::String(measurements) + " pos  ·  " +
-        juce::String(irLength) + "-tap  ·  " +
-        juce::String(sampleRate / 1000) + "kHz",
+        juce::String(measurements) + " pos · " +
+        juce::String(irLength) + "-tap · " +
+        juce::String(sampleRate / 1000) + " kHz",
         juce::dontSendNotification);
-    sofaStatusLabel_.setText("Loaded", juce::dontSendNotification);
+    sofaStatusLabel_.setText(juce::String("Loaded (") + layoutLabel(numChannels_, stereoMode_) + ")",
+                             juce::dontSendNotification);
     sofaStatusLabel_.setColour(juce::Label::textColourId, juce::Colour(kGreen));
 }
 
@@ -139,107 +152,144 @@ void HRIRPanel::showError(const juce::String& msg)
 
 void HRIRPanel::resized()
 {
-    auto area = getLocalBounds().reduced(8);
-    area.removeFromTop(16); // space for "HRIR / SOFA" section label
+    auto area = getLocalBounds().reduced(12);
+    area.removeFromTop(22); // space for card header + Change SOFA button
 
-    // SOFA section
-    browseBtn_.setBounds(area.removeFromTop(26));
-    area.removeFromTop(6);
-    sofaNameLabel_.setBounds(area.removeFromTop(16));
-    sofaMetaLabel_.setBounds(area.removeFromTop(14));
-    sofaStatusLabel_.setBounds(area.removeFromTop(14));
-    area.removeFromTop(6);
+    browseBtn_.setBounds(getWidth() - 108, 8, 96, 24);
 
-    // Channel list fills remaining space above gain section
-    auto gainArea = area.removeFromBottom((int)kGainH);
-    // (channel rows drawn in paint)
-    (void)area;
+    sofaNameLabel_.setBounds(area.removeFromTop(20));
+    sofaMetaLabel_.setBounds(area.removeFromTop(16));
+    sofaStatusLabel_.setBounds(area.removeFromTop(16));
+    area.removeFromTop(4);
 
-    // Master gain at bottom
-    masterGainTitleLabel_.setBounds(gainArea.removeFromTop(14));
-    gainArea.removeFromTop(2);
-    auto gainRow = gainArea;
-    masterGainSlider_.setBounds(gainRow.removeFromLeft(60).reduced(0, 4));
-    masterGainValueLabel_.setBounds(gainRow.reduced(0, 8));
+    selectedSpeakerLabel_.setBounds(area.removeFromBottom(18));
+}
+
+void HRIRPanel::updateSelectedReadout()
+{
+    if (selectedSlot_ < 0 || selectedSlot_ >= static_cast<int>(rows_.size())) {
+        selectedSpeakerLabel_.setText("Tap a speaker node to inspect angle",
+                                      juce::dontSendNotification);
+        selectedSpeakerLabel_.setColour(juce::Label::textColourId, juce::Colour(kMuted));
+        return;
+    }
+
+    const auto& r = rows_[static_cast<size_t>(selectedSlot_)];
+    juce::String txt = juce::String(r.tag) + " · " + juce::String(r.name);
+    if (r.isLFE)
+        txt += " (LPF 125 Hz)";
+    else
+        txt += " (" + juce::String(static_cast<int>(r.azimuth)) + "° / "
+             + juce::String(static_cast<int>(r.elevation)) + "°)";
+    selectedSpeakerLabel_.setText(txt, juce::dontSendNotification);
+    selectedSpeakerLabel_.setColour(juce::Label::textColourId, juce::Colour(kText));
+}
+
+void HRIRPanel::mouseDown(const juce::MouseEvent& e)
+{
+    const auto pos = e.position;
+    int hit = -1;
+    float bestDist = 18.0f;
+    for (int i = 0; i < numChannels_ && i < static_cast<int>(nodeCenters_.size()); ++i) {
+        const float d = pos.getDistanceFrom(nodeCenters_[static_cast<size_t>(i)]);
+        if (d < bestDist) {
+            bestDist = d;
+            hit = i;
+        }
+    }
+    if (hit != selectedSlot_) {
+        selectedSlot_ = hit;
+        updateSelectedReadout();
+        repaint();
+    }
 }
 
 void HRIRPanel::paint(juce::Graphics& g)
 {
-    g.fillAll(juce::Colour(kBg));
-
-    const auto b = getLocalBounds();
-    const float W = (float)b.getWidth();
-
-    // Section header "HRIR / SOFA"
-    g.setColour(juce::Colour(kMuted));
-    g.setFont(juce::Font(juce::FontOptions{}.withHeight(9.5f).withStyle("Bold")));
-    g.drawText("HRIR / SOFA", 8, 3, (int)W - 16, 14, juce::Justification::centredLeft);
-
-    // Divider after SOFA section
-    const int sofaDivY = 14 + 26 + 6 + 16 + 14 + 14 + 6;
+    const auto b = getLocalBounds().toFloat();
+    g.setColour(juce::Colour(kCardBg));
+    g.fillRoundedRectangle(b, 10.0f);
     g.setColour(juce::Colour(kBorder));
-    g.drawHorizontalLine(sofaDivY, 8.0f, W - 8.0f);
+    g.drawRoundedRectangle(b.reduced(0.5f), 10.0f, 1.0f);
 
-    // Channel mapping section header
-    const int mapY = sofaDivY + 4;
     g.setColour(juce::Colour(kMuted));
-    g.setFont(juce::Font(juce::FontOptions{}.withHeight(9.5f).withStyle("Bold")));
-    g.drawText(juce::String("CHANNEL MAPPING  -  ") + layoutLabel(numChannels_, stereoMode_),
-               8, mapY, (int)W - 16, 12,
-               juce::Justification::centredLeft);
+    g.setFont(titleFont_);
+    g.drawText(juce::String("SPATIAL STAGE  ·  ") + layoutLabel(numChannels_, stereoMode_),
+               12, 10, getWidth() - 124, 18, juce::Justification::centredLeft);
 
-    // Channel rows
-    const int gainTop = b.getHeight() - (int)kGainH;
-    float rowY = (float)(mapY + 14);
-    const float tagW  = 30.0f;
-    const float nameW = W - tagW - 80.0f - 16.0f;
-    const float azW   = 80.0f;
+    const float topY    = 96.0f;
+    const float bottomY = static_cast<float>(getHeight()) - 28.0f;
+    const float availH  = std::max(60.0f, bottomY - topY);
+    const float availW  = static_cast<float>(getWidth()) - 24.0f;
+    const float maxR    = std::min(availW, availH) * 0.43f;
+    const float earR    = std::max(28.0f, maxR);
+    const float topR    = earR * 0.62f;
+    const float cx      = b.getCentreX();
+    const float cy      = topY + availH * 0.5f;
 
-    g.setFont(juce::Font(juce::FontOptions{}.withHeight(10.0f)));
+    // Ear-level and height reference rings
+    g.setColour(juce::Colour(0xFF2B3142));
+    g.drawEllipse(cx - earR, cy - earR, earR * 2.0f, earR * 2.0f, 1.2f);
+    g.drawEllipse(cx - topR, cy - topR, topR * 2.0f, topR * 2.0f, 1.0f);
 
-    for (int i = 0; i < numChannels_ && i < (int)rows_.size(); ++i) {
-        if (rowY + kRowH > (float)gainTop - 4) break;
-        const auto& row = rows_[i];
+    // Top-down listener head silhouette + nose direction indicator
+    const float headR = std::max(11.0f, earR * 0.18f);
+    g.setColour(juce::Colour(0xFF232838));
+    g.fillEllipse(cx - headR, cy - headR, headR * 2.0f, headR * 2.0f);
+    g.setColour(juce::Colour(0xFF64748B));
+    g.drawEllipse(cx - headR, cy - headR, headR * 2.0f, headR * 2.0f, 1.3f);
 
-        // In stereo mode, dim all channels except L (0) and R (1)
+    juce::Path nose;
+    nose.addTriangle(cx - 5.0f, cy - headR + 1.0f,
+                     cx,        cy - headR - 7.0f,
+                     cx + 5.0f, cy - headR + 1.0f);
+    g.setColour(juce::Colour(0xFF94A3B8));
+    g.fillPath(nose);
+
+    if (static_cast<int>(nodeCenters_.size()) < numChannels_)
+        nodeCenters_.resize(static_cast<size_t>(numChannels_));
+
+    g.setFont(tagFont_);
+    const int limit = std::min(numChannels_, static_cast<int>(rows_.size()));
+    for (int i = 0; i < limit; ++i) {
+        const auto& row = rows_[static_cast<size_t>(i)];
+        SpeakerInfo info{ static_cast<Channel>(i), row.tag, row.name,
+                          { row.azimuth, row.elevation, 1.0f }, row.isLFE };
+        const auto pt = projectSpeakerToRadar(info, cx, cy, earR, topR);
+        nodeCenters_[static_cast<size_t>(i)] = { pt.x, pt.y };
+
         const bool dimmed = stereoMode_ && i >= 2;
-        const float alpha = dimmed ? 0.25f : 1.0f;
+        const float lvl   = dimmed ? 0.0f : glow_[static_cast<size_t>(i)];
+        const float r     = (pt.isHeight ? 8.5f : 10.0f) + lvl * 3.5f;
 
-        // Tag chip
-        auto tagCol = row.isLFE ? juce::Colour(kLFE) : juce::Colour(kAccent);
-        g.setColour(tagCol.withAlpha(alpha));
-        g.fillRoundedRectangle(8.0f, rowY + 3.0f, tagW - 4.0f, kRowH - 6.0f, 2.0f);
-        g.setColour(juce::Colour(kText).withAlpha(alpha));
-        g.drawText(row.tag, 8, (int)rowY, (int)tagW - 4, (int)kRowH,
-                   juce::Justification::centred);
+        const juce::Colour baseCol = pt.isLFE    ? juce::Colour(kLFE)
+                                   : pt.isHeight ? juce::Colour(kCyan)
+                                                 : juce::Colour(kGreen);
+        const float fillAlpha = dimmed ? 0.14f : (0.28f + lvl * 0.65f);
 
-        // Channel name
-        if (row.isLFE) {
-            g.setColour(juce::Colour(kMuted).withAlpha(alpha));
-            g.drawText("LPF 125Hz", (int)(8 + tagW), (int)rowY,
-                       (int)nameW, (int)kRowH, juce::Justification::centredLeft);
+        if (lvl > 0.05f) {
+            g.setColour(baseCol.withAlpha(lvl * 0.25f));
+            g.fillEllipse(pt.x - r - 4.0f, pt.y - r - 4.0f,
+                          (r + 4.0f) * 2.0f, (r + 4.0f) * 2.0f);
+        }
+
+        g.setColour(baseCol.withAlpha(fillAlpha));
+        g.fillEllipse(pt.x - r, pt.y - r, r * 2.0f, r * 2.0f);
+
+        if (i == selectedSlot_) {
+            g.setColour(juce::Colours::white);
+            g.drawEllipse(pt.x - r - 1.5f, pt.y - r - 1.5f,
+                          (r + 1.5f) * 2.0f, (r + 1.5f) * 2.0f, 1.8f);
         } else {
-            g.setColour(juce::Colour(kText).withAlpha(alpha));
-            g.drawText(row.name, (int)(8 + tagW), (int)rowY,
-                       (int)nameW, (int)kRowH, juce::Justification::centredLeft);
+            g.setColour(baseCol.withAlpha(dimmed ? 0.25f : 0.85f));
+            g.drawEllipse(pt.x - r, pt.y - r, r * 2.0f, r * 2.0f, 1.1f);
         }
 
-        // Az / El
-        if (!row.isLFE) {
-            g.setColour(juce::Colour(kMuted).withAlpha(alpha));
-            const juce::String azEl =
-                juce::String((int)row.azimuth) + "° / " +
-                juce::String((int)row.elevation) + "°";
-            g.drawText(azEl, (int)(W - azW - 8), (int)rowY,
-                       (int)azW, (int)kRowH, juce::Justification::centredRight);
-        }
-
-        rowY += kRowH;
+        g.setColour(juce::Colour(kText).withAlpha(dimmed ? 0.35f : 0.95f));
+        g.drawText(row.tag,
+                   static_cast<int>(pt.x - 16.0f), static_cast<int>(pt.y - 7.0f),
+                   32, 14, juce::Justification::centred, false);
     }
-
-    // Divider above gain
-    g.setColour(juce::Colour(kBorder));
-    g.drawHorizontalLine(gainTop - 2, 8.0f, W - 8.0f);
 }
 
 void HRIRPanel::openFilePicker()

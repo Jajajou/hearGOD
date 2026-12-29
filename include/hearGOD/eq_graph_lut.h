@@ -28,7 +28,7 @@ inline std::vector<float> buildFreqLut(int width)
     return lut;
 }
 
-// Precompute pixel -> FFT bin index (-1 if above Nyquist).
+// Precompute pixel -> integer FFT bin index (-1 if above Nyquist).
 inline std::vector<int> buildSpecBinLut(const std::vector<float>& freqLut,
                                         float sampleRate,
                                         int specBins)
@@ -50,6 +50,43 @@ inline std::vector<int> buildSpecBinLut(const std::vector<float>& freqLut,
     return lut;
 }
 
+// Precompute pixel -> fractional FFT bin index (-1.0f if above Nyquist) for smooth bass interpolation.
+inline std::vector<float> buildSpecFracBinLut(const std::vector<float>& freqLut,
+                                            float sampleRate,
+                                            int specBins)
+{
+    std::vector<float> lut(freqLut.size(), -1.0f);
+    if (specBins <= 1)
+        return lut;
+
+    const float sr = sampleRate > 0.0f ? sampleRate : 48000.0f;
+    const float nyquist = sr * 0.5f;
+    const float binsPerHz = static_cast<float>(specBins) / nyquist;
+
+    for (size_t x = 0; x < freqLut.size(); ++x) {
+        const float freq = freqLut[x];
+        if (freq > nyquist)
+            continue;
+        lut[x] = std::clamp(freq * binsPerHz, 1.0f, static_cast<float>(specBins - 1));
+    }
+    return lut;
+}
+
+// Sample smoothed spectrum magnitude (dB) at fractional FFT bin using linear interpolation.
+inline float sampleSpectrumDb(const float* specDb,
+                              int numBins,
+                              float fracBin,
+                              float floorDb) noexcept
+{
+    if (!specDb || numBins <= 1 || fracBin < 0.0f)
+        return floorDb;
+
+    const int b0 = std::clamp(static_cast<int>(fracBin), 1, numBins - 1);
+    const int b1 = std::min(b0 + 1, numBins - 1);
+    const float t = std::clamp(fracBin - static_cast<float>(b0), 0.0f, 1.0f);
+    return specDb[b0] + t * (specDb[b1] - specDb[b0]);
+}
+
 // Log-frequency linear-dB interpolation on a frequency-sorted curve.
 inline float interpolateLogFreq(const std::vector<std::pair<float, float>>& pts,
                                 float freq) noexcept
@@ -69,6 +106,26 @@ inline float interpolateLogFreq(const std::vector<std::pair<float, float>>& pts,
     const float t = (std::log(freq) - std::log(lo.first)) /
                     (std::log(hi.first) - std::log(lo.first));
     return lo.second + t * (hi.second - lo.second);
+}
+
+// Compute log-frequency average dB over [loHz, hiHz] (used to auto-align Raw FR & Target in 300 Hz - 3 kHz).
+inline float computeBandMeanDb(const std::vector<std::pair<float, float>>& pts,
+                               float loHz = 300.0f,
+                               float hiHz = 3000.0f) noexcept
+{
+    if (pts.empty()) return 0.0f;
+    if (pts.size() == 1 || loHz >= hiHz) return pts.front().second;
+
+    constexpr int kSamples = 64;
+    const float logLo = std::log(loHz);
+    const float logHi = std::log(hiHz);
+    double sum = 0.0;
+    for (int i = 0; i < kSamples; ++i) {
+        const float t = static_cast<float>(i) / static_cast<float>(kSamples - 1);
+        const float freq = std::exp(logLo + t * (logHi - logLo));
+        sum += static_cast<double>(interpolateLogFreq(pts, freq));
+    }
+    return static_cast<float>(sum / static_cast<double>(kSamples));
 }
 
 // True if any non-DC spectrum bin rises above floorDb.

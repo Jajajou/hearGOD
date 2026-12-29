@@ -65,7 +65,7 @@ void MainComponent::restoreState()
 
     // Restore master gain
     const float gain = (float)props_->getDoubleValue("masterGain", -9.5);
-    hrirPanel_.setMasterGain(gain);
+    setMasterGainUi(gain, juce::dontSendNotification);
     processor_.setMasterGainDb(gain);
 
     // Restore mode
@@ -90,12 +90,11 @@ void MainComponent::restoreState()
         }
     }
 
-    // Restore norm freq + raw FR offset
-    const int normIdx = props_->getIntValue("normFreqIdx", 4); // default 1 kHz
-    if (normIdx >= 1 && normIdx <= 6) {
+    // Restore norm mode (default 7 = 300-3k Avg) + raw FR offset
+    const int normIdx = props_->getIntValue("normFreqIdx", 7);
+    if (normIdx >= 1 && normIdx <= 7) {
         normFreqCombo_.setSelectedId(normIdx, juce::dontSendNotification);
-        constexpr float kFreqs[] = { 20.0f, 100.0f, 500.0f, 1000.0f, 2000.0f, 5000.0f };
-        eqGraph_.setNormFreq(kFreqs[normIdx - 1]);
+        applyNormSelection(normIdx);
     }
     const float rawOffset = (float)props_->getDoubleValue("rawFROffset", 0.0);
     rawFROffsetSlider_.setValue(rawOffset, juce::dontSendNotification);

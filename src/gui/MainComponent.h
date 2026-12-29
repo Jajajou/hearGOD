@@ -54,10 +54,10 @@ private:
     juce::AudioDeviceManager deviceManager_;
     HearGodAudioProcessor    processor_;
 
-    // Left column
+    // Right side deck: SOFA/spatial radar + devices + output meters + quick options
     HRIRPanel hrirPanel_;
 
-    // Centre column
+    // Left main stage: EQ controls + graph
     EQGraph          eqGraph_;
     juce::ComboBox   eqProfileCombo_;
     juce::TextButton eqAddProfileBtn_;
@@ -98,28 +98,40 @@ private:
         juce::String rawFRPath;
         juce::String targetPath;
         float rawFROffset = 0.0f;
-        int normFreqIdx = 4;
+        int normFreqIdx = 7;      // 7 = 300-3k Avg
     };
     juce::Array<EQProfile> eqProfiles_;
     int activeProfileIdx_ = -1;
 
-    // Right column
+    // Output & diagnostics card
     MultiChannelMeter multiMeter_;
     juce::Label       xrunLabel_;
     juce::Label       latencyLabel_;
+    juce::TextButton  detailMetersBtn_;
+    bool              show16chMeters_ = false;
 
     // Log panel (collapsible, bottom)
     LogPanel         logPanel_;
     juce::TextButton logToggleBtn_;
     bool             logVisible_ = false;
 
-    // Header
+    // Header & devices
     juce::ComboBox   inputDeviceCombo_;
     juce::ComboBox   outputDeviceCombo_;
+    juce::Label      inDevLabel_;
+    juce::Label      outDevLabel_;
     juce::TextButton modeBtn_;
     juce::TextButton swapLRBtn_;
+    juce::Slider     masterGainSlider_;
+    juce::Label      masterGainValueLabel_;
     juce::Label      statusBar_;
     bool             stereoEqMode_ = false;
+
+    // Cached card bounds for clean Focus Deck painting
+    juce::Rectangle<int> heroDeckBounds_;
+    juce::Rectangle<int> devicesCardBounds_;
+    juce::Rectangle<int> meterCardBounds_;
+    juce::Rectangle<int> quickCardBounds_;
 
     // Head tracking
     std::shared_ptr<SOFALoader>         sofa_;
@@ -192,12 +204,12 @@ private:
     void setABSlot(bool isB);
     void setABState(ABState state);
     void applyActiveABPreset();
+    void setMasterGainUi(float db, juce::NotificationType notify = juce::dontSendNotification);
+    void applyNormSelection(int id);
     std::vector<std::pair<float, float>> parseFRFile(const juce::File& f);
 
-    static constexpr int kLeftW   = 240;
-    static constexpr int kRightW  = 160;
-    static constexpr int kHeaderH = 52;
-    static constexpr int kStatusH = 28;
+    static constexpr int kHeaderH = 62;
+    static constexpr int kStatusH = 30;
 };
 
 } // namespace hearGOD
