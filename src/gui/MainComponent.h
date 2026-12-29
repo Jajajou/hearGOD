@@ -118,6 +118,8 @@ private:
     void populateDeviceCombos();
     void applyDeviceSelection();
     void refreshInputChannelLayout();
+    void handleSampleRateChanged(double newSampleRate);
+    double activeSampleRate() const noexcept;
     void loadSOFA(const juce::File& f);
     void loadEQ(const juce::File& f);
     void addEQProfile(const juce::File& f);

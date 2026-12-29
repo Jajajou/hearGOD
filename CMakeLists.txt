@@ -46,6 +46,7 @@ set(CORE_SOURCES
     src/core/dfe_compensator.cpp
     src/core/tracking_controller.cpp
     src/audio/channel_layout.cpp
+    src/core/output_limiter.cpp
     src/audio/channel_router.cpp
     src/audio/portaudio_backend.cpp
     src/io/sofa_loader.cpp
@@ -96,6 +97,9 @@ target_link_libraries(hearGOD_core
 )
 
 target_compile_options(hearGOD_core PRIVATE ${COMMON_COMPILE_OPTIONS})
+set_source_files_properties(src/core/output_limiter.cpp PROPERTIES
+    COMPILE_OPTIONS "-fno-fast-math;-fno-finite-math-only"
+)
 
 # --------------------------------------------------------------------------
 # hearGOD — main executable
@@ -125,12 +129,22 @@ if(BUILD_TESTING)
         tests/test_head_tracker.cpp
         tests/test_gui_perf.cpp
         tests/test_channel_layout.cpp
+        tests/test_ear_safety.cpp
+        src/gui/HearGodAudioProcessor.cpp
     )
 
     add_executable(hearGOD_tests ${TEST_SOURCES})
 
+    target_include_directories(hearGOD_tests PRIVATE src/gui)
+
+    target_compile_definitions(hearGOD_tests PRIVATE
+        JUCE_WEB_BROWSER=0
+        JUCE_USE_CURL=0
+    )
+
     target_link_libraries(hearGOD_tests
         hearGOD_core
+        juce::juce_audio_devices
         GTest::gtest_main
     )
 

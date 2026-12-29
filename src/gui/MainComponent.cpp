@@ -22,6 +22,7 @@ MainComponent::MainComponent()
     props_ = std::make_unique<juce::PropertiesFile>(propsOptions_);
 
     setSize(1100, 680);
+    processor_.onSampleRateChanged = [this](double sr) { handleSampleRateChanged(sr); };
     setupDeviceManager();
     setupControls();
     restoreState();
@@ -32,6 +33,7 @@ MainComponent::~MainComponent()
 {
     stopTimer();
     sofaLoadGen_->fetch_add(1, std::memory_order_relaxed);
+    processor_.onSampleRateChanged = nullptr;
     saveState();
     deviceManager_.removeChangeListener(this);
     deviceManager_.removeAudioCallback(&processor_);
@@ -39,6 +41,7 @@ MainComponent::~MainComponent()
 
 void MainComponent::timerCallback()
 {
+    processor_.pruneRetired();
     const auto& m = processor_.metrics();
 
     const int xruns = m.xrunCount.load(std::memory_order_relaxed);

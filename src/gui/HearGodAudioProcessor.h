@@ -2,11 +2,15 @@
 #include <juce_audio_devices/juce_audio_devices.h>
 #include "hearGOD/nuols_engine.h"
 #include "hearGOD/biquad_chain.h"
+#include "hearGOD/output_limiter.h"
 #include "hearGOD/types.h"
-#include <memory>
-#include <atomic>
-#include <functional>
 #include <array>
+#include <atomic>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <vector>
 
 namespace hearGOD {
 
@@ -16,22 +20,50 @@ class HearGodAudioProcessor : public juce::AudioIODeviceCallback
 {
 public:
     explicit HearGodAudioProcessor(AudioConfig cfg);
+    ~HearGodAudioProcessor() override;
 
-    // Replace engine+EQ atomically (called from message thread, takes effect next callback).
+    // Replace engine+EQ RT-safely (called from control/message thread; audio thread
+    // never allocates, locks, or drops the last std::shared_ptr).
     void setEngine(std::shared_ptr<NUOLSEngine> engine);
     void setEQ(std::shared_ptr<BiquadChain> eq);
     void setChannelMap(const ChannelMap& map);
     const ChannelMap& channelMap() const noexcept { return channelMap_; }
 
+    // Reclaim any retired engine/EQ instances that the audio thread can no longer access.
+    void pruneRetired();
+
     // Current config — read by UI for display.
     const AudioConfig& config() const { return config_; }
 
     void setMasterGainDb(float db) {
+        std::lock_guard<std::mutex> lock(controlMutex_);
         config_.masterGainDb = db;
-        if (engine_) engine_->setMasterGainDb(db);
+        if (currentEngine_) currentEngine_->setMasterGainDb(db);
     }
-    void setStereoEqMode(bool stereo) { config_.stereoEqMode = stereo; }
-    void setSwapLR(bool swap)         { config_.swapLR = swap; }
+    void setStereoEqMode(bool stereo) {
+        config_.stereoEqMode = stereo;
+        stereoEqMode_.store(stereo, std::memory_order_relaxed);
+    }
+    void setSwapLR(bool swap) {
+        config_.swapLR = swap;
+        swapLR_.store(swap, std::memory_order_relaxed);
+    }
+
+    // Loopback protection: block output if input and output share the same physical device.
+    void setLoopbackBlocked(bool blocked) noexcept {
+        manualLoopbackBlocked_.store(blocked, std::memory_order_release);
+    }
+    bool isLoopbackBlocked() const noexcept {
+        return manualLoopbackBlocked_.load(std::memory_order_acquire)
+            || deviceLoopbackBlocked_.load(std::memory_order_acquire);
+    }
+    static bool isLoopbackDevice(const juce::AudioIODevice* device);
+
+    // Active device sample rate & change callback (dispatched on message thread if running).
+    double currentSampleRate() const noexcept {
+        return currentSampleRate_.load(std::memory_order_acquire);
+    }
+    std::function<void(double)> onSampleRateChanged;
 
     // Pointer to EQGraph::pushWaveformSamples — set from GUI thread, called on audio thread.
     // EQGraph must outlive audio device. Pass nullptr to disable.
@@ -74,16 +106,41 @@ private:
     AudioConfig config_;
     ChannelMap  channelMap_ = defaultAtmos916Layout();
 
-    // Shared with UI thread via atomic pointer swap — RT-safe single-producer.
-    std::shared_ptr<NUOLSEngine> engine_;
-    std::shared_ptr<BiquadChain> eq_;
+    // Control-thread ownership + deferred retirement list (never touched by audio thread).
+    std::mutex controlMutex_;
+    std::shared_ptr<NUOLSEngine> currentEngine_;
+    std::shared_ptr<BiquadChain> currentEQ_;
 
-    // Per-callback scratch buffer: interleaved stereo out, MAX_BUFFER_FRAMES*2.
+    template<typename T>
+    struct RetiredPtr {
+        std::shared_ptr<T> ptr;
+        uint64_t safeSeq = 0;
+    };
+    std::vector<RetiredPtr<NUOLSEngine>> retiredEngines_;
+    std::vector<RetiredPtr<BiquadChain>> retiredEQs_;
+
+    // Wait-free raw pointers + odd/even callback sequence counter for RT audio thread.
+    std::atomic<NUOLSEngine*> rtEngine_{nullptr};
+    std::atomic<BiquadChain*> rtEQ_{nullptr};
+    std::atomic<uint64_t>     callbackSeq_{0};
+
+    std::atomic<bool> stereoEqMode_{false};
+    std::atomic<bool> swapLR_{false};
+    std::atomic<bool> manualLoopbackBlocked_{false};
+    std::atomic<bool> deviceLoopbackBlocked_{false};
+    std::atomic<double> currentSampleRate_{48000.0};
+    std::shared_ptr<std::atomic<bool>> aliveFlag_;
+
+    OutputLimiter limiter_;
+
+    // Per-callback scratch buffers: never allocated on audio thread.
     std::array<float, MAX_BUFFER_FRAMES * 2> interleavedOut_{};
     std::array<float, MAX_BUFFER_FRAMES>     waveMonoBuf_{};
+    std::array<const float*, MAX_CHANNELS>   chunkInPtrs_{};
 
     Metrics metrics_;
 
+    void pruneRetiredLocked();
     float computePeak(const float* buf, int numSamples) const noexcept;
 };
 

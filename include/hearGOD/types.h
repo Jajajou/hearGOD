@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <array>
 #include <string>
+#include <string_view>
 
 namespace hearGOD {
 
@@ -140,5 +141,18 @@ struct AudioConfig {
     std::string sofaPath;    // path to .sofa HRIR file
     std::string eqPath;      // path to APO ParametricEQ .txt (empty = no EQ)
 };
+
+// Returns true when both device names are non-empty and refer to the same device.
+inline bool isSameAudioDeviceName(std::string_view inName, std::string_view outName) noexcept
+{
+    auto trim = [](std::string_view sv) noexcept {
+        while (!sv.empty() && (sv.front() == ' ' || sv.front() == '\t')) sv.remove_prefix(1);
+        while (!sv.empty() && (sv.back()  == ' ' || sv.back()  == '\t')) sv.remove_suffix(1);
+        return sv;
+    };
+    const auto a = trim(inName);
+    const auto b = trim(outName);
+    return !a.empty() && !b.empty() && a == b;
+}
 
 } // namespace hearGOD

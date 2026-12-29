@@ -4,6 +4,7 @@
 #include <array>
 #include <atomic>
 #include <memory>
+#include <vector>
 
 namespace hearGOD {
 
@@ -29,12 +30,22 @@ public:
     void setChannelMap(const ChannelMap& map) noexcept;
     ChannelMap channelMap() const noexcept;
 
-    // in:  deinterleaved input, numChannels × BUFFER_FRAMES
-    // out: interleaved stereo output, 2 × BUFFER_FRAMES
+    // in:  deinterleaved input, numChannels × partitionSize_
+    // out: interleaved stereo output, 2 × partitionSize_
     void process(const float* const* in, float* out, int numChannels);
+
+    // Variable block-size processing (handles any numFrames without RT allocations).
+    // Uses zero-delay chunking when numFrames is a multiple of partitionSize_ and
+    // FIFO is unprimed; otherwise adapts via preallocated FIFO buffers.
+    void processFrames(const float* const* in, float* out, int numChannels, int numFrames);
+
+    void resetBuffers() noexcept;
 
     void setLfeGainDb(float db);
     void setMasterGainDb(float db);
+
+    int sampleRate() const noexcept { return sampleRate_; }
+    int partitionSize() const noexcept { return partitionSize_; }
 
     bool isReady() const;
 
@@ -49,8 +60,8 @@ private:
     std::array<ChannelFDLs, MAX_CHANNELS> fdls_;
     std::array<std::atomic<uint8_t>, MAX_CHANNELS> channelMap_{};
 
-    float lfeGainLinear_    = 1.0f;
-    float masterGainLinear_ = 1.0f;
+    std::atomic<float> lfeGainLinear_{1.0f};
+    std::atomic<float> masterGainLinear_{1.0f};
 
     // 4th-order Butterworth LPF for LFE @ 125Hz — 2 cascaded Direct Form II T biquads
     struct Biquad2 {
@@ -74,6 +85,18 @@ private:
     void initLfeLpf();
 
     std::vector<float> tempL_, tempR_;
+
+    // Preallocated staging/FIFO buffers for variable-block-size processFrames()
+    std::vector<float> zeroIn_;
+    std::array<std::vector<float>, MAX_CHANNELS> fifoIn_;
+    std::array<const float*, MAX_CHANNELS> fifoInPtrs_{};
+    std::array<const float*, MAX_CHANNELS> chunkInPtrs_{};
+    std::vector<float> fifoOut_;
+    std::vector<float> fifoOutTemp_;
+    int fifoInCount_  = 0;
+    int fifoOutRead_  = 0;
+    int fifoOutCount_ = 0;
+    bool fifoPrimed_  = false;
 };
 
 } // namespace hearGOD

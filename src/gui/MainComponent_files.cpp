@@ -7,14 +7,48 @@ namespace hearGOD {
 static constexpr uint32_t kGreen = 0xFF22C55E;
 static constexpr uint32_t kRed   = 0xFFEF4444;
 
+double MainComponent::activeSampleRate() const noexcept
+{
+    if (auto* dev = deviceManager_.getCurrentAudioDevice()) {
+        const double sr = dev->getCurrentSampleRate();
+        if (sr > 0.0) return sr;
+    }
+    const double procSr = processor_.currentSampleRate();
+    return (procSr > 0.0) ? procSr : 48000.0;
+}
+
+void MainComponent::handleSampleRateChanged(double newSampleRate)
+{
+    if (newSampleRate <= 0.0) return;
+
+    logPanel_.log("Sample rate changed -> " + juce::String(static_cast<int>(newSampleRate)) + " Hz");
+
+    if (lastSofaPath_.isNotEmpty()) {
+        const juce::File f(lastSofaPath_);
+        if (f.existsAsFile())
+            loadSOFA(f);
+    } else {
+        const AudioConfig& cfg = processor_.config();
+        auto engine = std::make_shared<NUOLSEngine>(
+            cfg.bufferFrames, 4, static_cast<int>(newSampleRate));
+        engine->setMasterGainDb(cfg.masterGainDb);
+        engine->setLfeGainDb(cfg.lfeGainDb);
+        processor_.setEngine(std::move(engine));
+    }
+
+    if (lastEqPath_.isNotEmpty()) {
+        const juce::File f(lastEqPath_);
+        if (f.existsAsFile())
+            loadEQ(f);
+    }
+}
+
 void MainComponent::loadSOFA(const juce::File& f)
 {
     const juce::String path     = f.getFullPathName();
     const juce::String fileName = f.getFileName();
     const AudioConfig  cfg      = processor_.config();
-    const int sr = static_cast<int>(deviceManager_.getCurrentAudioDevice()
-                                    ? deviceManager_.getCurrentAudioDevice()->getCurrentSampleRate()
-                                    : 48000.0);
+    const int sr                = static_cast<int>(activeSampleRate());
 
     const uint64_t gen = sofaLoadGen_->fetch_add(1, std::memory_order_relaxed) + 1;
     auto genPtr = sofaLoadGen_;
@@ -122,10 +156,7 @@ void MainComponent::loadSOFA(const juce::File& f)
 
 void MainComponent::loadEQ(const juce::File& f)
 {
-    const float sr = static_cast<float>(
-        deviceManager_.getCurrentAudioDevice()
-            ? deviceManager_.getCurrentAudioDevice()->getCurrentSampleRate()
-            : 48000.0);
+    const float sr = static_cast<float>(activeSampleRate());
     auto preset = parsePEQ(f.getFullPathName().toStdString(), sr);
     if (!preset) {
         eqStatusLabel_.setText("EQ parse error", juce::dontSendNotification);
