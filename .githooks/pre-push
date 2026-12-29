@@ -1,0 +1,26 @@
+#!/bin/bash
+set -euo pipefail
+
+if [ "${HEARGOD_SKIP_CI:-0}" = "1" ]; then
+    echo "[pre-push] HEARGOD_SKIP_CI=1 set — skipping local CI."
+    exit 0
+fi
+
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+if [ ! -x "$REPO_ROOT/scripts/ci.sh" ]; then
+    exit 0
+fi
+
+# Skip on pure branch/tag deletions (all local refs are 40 zeroes).
+run_ci=0
+while read -r local_ref local_sha _remote_ref _remote_sha; do
+    if [ "$local_sha" != "0000000000000000000000000000000000000000" ]; then
+        run_ci=1
+        break
+    fi
+done
+
+if [ "$run_ci" -eq 1 ]; then
+    echo "[pre-push] Running local CI before push..."
+    "$REPO_ROOT/scripts/ci.sh"
+fi

@@ -1,5 +1,8 @@
 build/
+build-release/
 build_juce/
+dist/
+test-results.xml
 .DS_Store
 *.sofa
 *.sw[op]
