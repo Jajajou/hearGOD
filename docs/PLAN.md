@@ -17,7 +17,7 @@ Mỗi mục ghi rõ mức chắc chắn: **đo** (có số), **đọc mã** (ch�
 
 ## Thứ tự nên làm
 
-### 1. Kênh loa đặt sai chỗ (làm trước tiên)
+### 1. Kênh loa đặt sai chỗ (đã xong — #4, PR #17)
 
 **Đo.** macOS báo thứ tự kênh của BlackHole 16ch là chuẩn Atmos 9.1.6. Mã lại dùng một thứ tự khác. Chỉ 4 kênh đầu đúng, 12 kênh còn lại sai chỗ:
 
@@ -36,7 +36,7 @@ Cách sửa: đọc `kAudioDevicePropertyPreferredChannelLayout` của thiết b
 
 Xong khi: test cho từng kênh một, tín hiệu ra khớp HRIR của đúng góc; ba nơi hiện cùng tên; nghe thử một file kiểm tra kênh Atmos.
 
-### 2. An toàn cho tai
+### 2. An toàn cho tai (đã xong — #5, PR #18)
 
 - **Vòng lặp âm (đọc mã).** Bản sửa dở mở BlackHole 16ch làm cả đầu vào lẫn đầu ra. Bình thường app chuyển sang tai nghe ngay sau đó. Nếu lúc mở app chưa cắm tai nghe đã lưu, tiếng ra quay lại đầu vào. Phải chặn hẳn việc vào và ra cùng một thiết bị.
 - **Không có chặn đỉnh (đọc mã).** 16 kênh cộng lại rồi qua EQ, không có gì giữ dưới 0 dBFS. Thêm limiter ở cuối và chặn số hỏng (NaN). Chú ý `-ffast-math`, xem `AGENTS.md`.
@@ -46,7 +46,7 @@ Xong khi: test cho từng kênh một, tín hiệu ra khớp HRIR của đúng g
 
 Xong khi: có test cho từng ý, và đổi EQ liên tục 200 lần khi đang phát mà không nổ tiếng.
 
-### 3. CPU: từ khoảng 40 % xuống dưới 10 %
+### 3. CPU: từ khoảng 40 % xuống dưới 10 % (đã xong — #6, PR #16)
 
 **Đo.** Gần như toàn bộ là vẽ giao diện, không phải âm thanh. **Đoán** chỗ tốn nhất, phải chạy `sample` để xác nhận trước khi sửa:
 - Có ba đồng hồ: 50 lần/giây ở cửa sổ chính, 50 ở cột đo, 30 ở đồ thị.
@@ -61,26 +61,26 @@ Cách sửa:
 Xong khi: dưới 10 % lúc mở, dưới 3 % lúc ẩn, cùng bài nhạc và cùng cỡ cửa sổ.
 Đừng tối ưu phần tính âm thanh: nó đã rất nhẹ.
 
-### 4. Hụt tiếng mà app không báo
+### 4. Hụt tiếng mà app không báo (Bước 1 xong — #7, PR #19)
 
 **Đọc mã.** `Xruns: 0` trong app luôn là 0, vì không chỗ nào tăng số đó. BlackHole và tai nghe chạy hai đồng hồ riêng. JUCE nối chúng bằng một bộ đệm và không bù lệch: khi lệch đủ xa, nó chèn khoảng lặng rồi bắt đầu lại.
 
 Bước 1: hiện số thật từ `AudioIODevice::getXRunCount()`, nghe 2 giờ và ghi lại.
 Bước 2, chỉ khi có hụt thật: dùng thiết bị gộp (Aggregate Device) có bù lệch, do app tự tạo.
 
-### 5. Dùng hằng ngày không phải nghĩ (tính năng nên thêm nhất)
+### 5. Dùng hằng ngày không phải nghĩ (đã xong — #8, PR #20)
 
 - **Thanh menu:** đổi EQ, đổi chế độ, chỉnh âm lượng mà không mở cửa sổ lớn. Đóng cửa sổ thì app vẫn chạy.
 - **Tự đổi theo tai nghe:** nhớ EQ cho từng thiết bị ra. Các tai nghe cùng cắm một lỗ 3,5 mm thì macOS không phân biệt được: khi cắm, menu hỏi "tai nào?" bằng một cú bấm.
 - **Mở thì chuyển, tắt thì trả:** mở app thì chuyển đầu ra hệ thống sang BlackHole, tắt app thì trả lại tai nghe. Hiện nay tắt app là máy im tiếng, vì đầu ra vẫn ở BlackHole (đọc mã).
 - **Cài thật:** bản trong `/Applications` là 0.3.0, bản đang dùng nằm trong thư mục build. Thêm một lệnh cài và tùy chọn mở cùng máy.
 
-### 6. Tự tính EQ ngay trong app
+### 6. Tự tính EQ ngay trong app (đã xong — #9, PR #21)
 
 App đã có đường đo của tai nghe (Raw FR) và đường đích (Target). Thêm một nút "Tính EQ": tìm 10 bộ lọc để đường đo khớp đường đích, tự đặt preamp, lưu ra `.txt` cùng định dạng. Không cần qua web rồi tải file về.
 Kèm **so sánh A/B cùng độ to**: bấm một phím để đổi giữa hai EQ hoặc tắt EQ. Không cân độ to thì tai luôn chọn bản to hơn.
 
-### 7. Thiết kế lại giao diện
+### 7. Thiết kế lại giao diện (đang chờ chọn 1 trong 2 mẫu HTML — #10)
 
 Làm sau mục 1, 3 và 5, vì ba mục đó đổi nội dung màn hình. Những điều thấy trên ảnh chụp:
 - Nút dùng mỗi ngày (đổi EQ, chế độ) to bằng nút dùng một lần (Raw FR, Target, Browse).
@@ -91,7 +91,7 @@ Làm sau mục 1, 3 và 5, vì ba mục đó đổi nội dung màn hình. Nhữ
 
 Vẽ hai hướng bằng HTML cho người dùng chọn trước khi viết C++.
 
-### 8. Head tracking (theo dõi đầu): làm lại hoặc bỏ
+### 8. Head tracking (theo dõi đầu): để dành tương lai (#11)
 
 **Đọc mã.** `tools/face_tracker.py` không đo được góc quay đầu. Nó chỉ lấy khung mặt rồi đặt mắt, mũi, miệng theo tỉ lệ cố định, nên con số chủ yếu theo vị trí mặt trong hình. Khi bật còn ba lỗi:
 - `FDL::loadHRIRPending` ghi vào `realBuf_`, trong lúc luồng âm thanh cũng dùng nó. Có thể gây tiếng lách tách.
@@ -100,7 +100,7 @@ Vẽ hai hướng bằng HTML cho người dùng chọn trước khi viết C++.
 
 Nếu còn muốn: dùng Vision có sẵn trong macOS (`VNDetectFaceRectanglesRequest` cho yaw, pitch, roll), bỏ Python.
 
-### 9. Lỗi nhỏ, gom một PR
+### 9. Lỗi nhỏ, gom một PR (đã xong — #12, PR #15)
 
 - Bộ lọc shelf hiểu Q theo nghĩa khác với AutoEQ. Lệch lớn nhất 1,08 dB ở 20 Hz (HE400SE 10 Filters) và 0,74 dB ở 12,7 kHz (ic100, kastor pro). Dùng `alpha = sin(w0) / (2Q)` (**đo**).
 - Xóa EQ profile thì đồ thị mất nhưng tiếng vẫn còn EQ cũ (đọc mã).
@@ -109,8 +109,13 @@ Nếu còn muốn: dùng Vision có sẵn trong macOS (`VNDetectFaceRectanglesRe
 - Số phiên bản ghi cứng `v0.1.0` ở ba chỗ. Dùng `JUCE_APPLICATION_VERSION_STRING`.
 - CI không build app, chỉ build test.
 
-## Chờ quyết định
+### 10. CI/CD chạy local thay cho GitHub Actions (đã xong — #13)
 
-1. Hai file sửa dở và hai file EQ mới: commit hay bỏ? `package.json` và `package-lock.json` (`headroom-ai`) không liên quan tới app.
-2. Head tracking: làm lại hay bỏ?
-3. Có tạo GitHub issue cho các mục trên không? Repo đang công khai.
+- Tắt hai workflow trên GitHub (`CI`, `release.yml`) và xóa `.github/workflows/`.
+- Dùng `scripts/ci.sh` (build `hearGOD_tests`, `hearGOD_app`, `hearGOD`, kiểm tra binary `.app` + `codesign` + `ctest`), `scripts/release.sh` (đóng gói `.dmg`), và `.githooks/pre-push`.
+
+## Đang mở
+
+1. Thiết kế lại giao diện (#10): chọn Hướng A hoặc Hướng B từ 2 file HTML để triển khai C++.
+2. Nghe kiểm chứng `Xruns` (#7 Bước 2) và đo `check.sh cpu` / `check.sh shot` trên bản app mới khi bạn rảnh.
+3. Hai file sửa dở ở nhánh gốc (`MainComponent.cpp`, `MainComponent_device.cpp`) và `package.json`/`package-lock.json` (`headroom-ai`).
