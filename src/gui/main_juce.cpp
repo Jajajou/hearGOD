@@ -31,7 +31,13 @@ public:
         quit();
     }
 
-    void anotherInstanceStarted(const juce::String& /*commandLine*/) override {}
+    void anotherInstanceStarted(const juce::String& /*commandLine*/) override
+    {
+        if (mainWindow_) {
+            mainWindow_->setVisible(true);
+            mainWindow_->toFront(true);
+        }
+    }
 
 private:
     std::unique_ptr<hearGOD::MainWindow> mainWindow_;

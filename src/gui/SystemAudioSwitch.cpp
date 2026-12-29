@@ -50,6 +50,21 @@ static juce::Array<AudioDeviceID> getAllOutputDevices()
     return outputs;
 }
 
+juce::String getDefaultSystemOutputDeviceName()
+{
+    AudioDeviceID deviceID = kAudioObjectUnknown;
+    UInt32 size = sizeof(deviceID);
+    AudioObjectPropertyAddress addr {
+        kAudioHardwarePropertyDefaultOutputDevice,
+        kAudioObjectPropertyScopeGlobal,
+        kAudioObjectPropertyElementMain
+    };
+    if (AudioObjectGetPropertyData(kAudioObjectSystemObject, &addr, 0, nullptr, &size, &deviceID) != noErr
+        || deviceID == kAudioObjectUnknown)
+        return {};
+    return getDeviceName(deviceID);
+}
+
 juce::String findDeviceName(const juce::String& prefix)
 {
     for (auto id : getAllOutputDevices()) {

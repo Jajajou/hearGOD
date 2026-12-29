@@ -6,22 +6,46 @@ namespace hearGOD {
 void MainComponent::saveState()
 {
     if (!props_) return;
-    props_->setValue("sofaPath",    lastSofaPath_);
-    props_->setValue("eqPath",      lastEqPath_);
-    props_->setValue("rawFRPath",   lastRawFRPath_);
-    props_->setValue("targetPath",  lastTargetPath_);
-    props_->setValue("normFreqIdx", normFreqCombo_.getSelectedId());
-    props_->setValue("rawFROffset", (double)rawFROffsetSlider_.getValue());
-    props_->setValue("inDevice",    inputDeviceCombo_.getText());
-    props_->setValue("outDevice",   outputDeviceCombo_.getText());
-    props_->setValue("masterGain",  (double)processor_.config().masterGainDb);
-    props_->setValue("stereoEq",    stereoEqMode_);
+    props_->setValue("sofaPath",         lastSofaPath_);
+    props_->setValue("eqPath",           lastEqPath_);
+    props_->setValue("rawFRPath",        lastRawFRPath_);
+    props_->setValue("targetPath",       lastTargetPath_);
+    props_->setValue("normFreqIdx",      normFreqCombo_.getSelectedId());
+    props_->setValue("rawFROffset",      (double)rawFROffsetSlider_.getValue());
+    props_->setValue("inDevice",         inputDeviceCombo_.getText());
+    props_->setValue("outDevice",        outputDeviceCombo_.getText());
+    props_->setValue("masterGain",       (double)processor_.config().masterGainDb);
+    props_->setValue("stereoEq",         stereoEqMode_);
+    props_->setValue("autoSwitchOutput", autoSwitchOutput_);
+    if (savedSystemOutputDevice_.isNotEmpty())
+        props_->setValue("savedSystemOutput", savedSystemOutputDevice_);
+    else
+        props_->removeValue("savedSystemOutput");
     props_->saveIfNeeded();
+    saveDeviceProfiles();
 }
 
 void MainComponent::restoreState()
 {
     if (!props_) return;
+
+    restoringState_ = true;
+
+    restoreDeviceProfiles();
+    autoSwitchOutput_ = props_->getBoolValue("autoSwitchOutput", true);
+
+    // Recover previously saved non-BlackHole system output if a prior run crashed
+    const juce::String curDefaultOut = getDefaultSystemOutputDeviceName();
+    const juce::String savedFromProps = props_->getValue("savedSystemOutput");
+    if (DeviceProfileStore::shouldSavePreviousOutput(curDefaultOut.toStdString())) {
+        savedSystemOutputDevice_ = curDefaultOut;
+        deviceProfiles_.setSavedPreviousOutput(curDefaultOut.toStdString());
+    } else if (DeviceProfileStore::isBlackHoleDevice(curDefaultOut.toStdString())
+               && DeviceProfileStore::shouldSavePreviousOutput(savedFromProps.toStdString()))
+    {
+        savedSystemOutputDevice_ = savedFromProps;
+        deviceProfiles_.setSavedPreviousOutput(savedFromProps.toStdString());
+    }
 
     // Restore device selection
     const auto inDev  = props_->getValue("inDevice");
@@ -99,6 +123,23 @@ void MainComponent::restoreState()
 
     // Reload EQ profiles
     restoreProfiles();
+
+    // If no active EQ was loaded from legacy key, check per-device EQ mapping
+    if (lastEqPath_.isEmpty()) {
+        const juce::String curOut = currentOutputDeviceName();
+        const std::string remembered = deviceProfiles_.eqForDevice(curOut.toStdString());
+        if (!remembered.empty()) {
+            const juce::File f(remembered);
+            if (f.existsAsFile())
+                applyEQByPath(f);
+        }
+    }
+
+    lastActiveOutputDevice_ = currentOutputDeviceName();
+    restoringState_ = false;
+
+    // Auto-switch system output to BlackHole on launch (preserving previous output)
+    performAutoSwitchSystemOutput();
 }
 
 } // namespace hearGOD

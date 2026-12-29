@@ -168,6 +168,14 @@ void MainComponent::applyDeviceSelection()
             statusBar_.setText("IN: " + setup.inputDeviceName + "   OUT: " + setup.outputDeviceName,
                                juce::dontSendNotification);
             logPanel_.log("Device -> IN: " + setup.inputDeviceName + "  OUT: " + setup.outputDeviceName);
+
+            if (!restoringState_
+                && setup.outputDeviceName.isNotEmpty()
+                && setup.outputDeviceName != lastActiveOutputDevice_)
+            {
+                lastActiveOutputDevice_ = setup.outputDeviceName;
+                handleOutputDeviceChanged(setup.outputDeviceName);
+            }
         }
     }
 }
@@ -218,9 +226,155 @@ void MainComponent::changeListenerCallback(juce::ChangeBroadcaster*)
         logPanel_.log(msg, LogPanel::Level::Error);
     } else {
         processor_.setLoopbackBlocked(false);
+        if (!restoringState_
+            && setup.outputDeviceName.isNotEmpty()
+            && setup.outputDeviceName != lastActiveOutputDevice_)
+        {
+            lastActiveOutputDevice_ = setup.outputDeviceName;
+            handleOutputDeviceChanged(setup.outputDeviceName);
+        }
     }
     refreshInputChannelLayout();
     logPanel_.log("Audio device list updated");
+}
+
+juce::String MainComponent::currentOutputDeviceName() const
+{
+    juce::AudioDeviceManager::AudioDeviceSetup setup;
+    deviceManager_.getAudioDeviceSetup(setup);
+    if (setup.outputDeviceName.isNotEmpty())
+        return setup.outputDeviceName;
+    return outputDeviceCombo_.getText();
+}
+
+void MainComponent::handleOutputDeviceChanged(const juce::String& deviceName)
+{
+    if (deviceName.isEmpty())
+        return;
+
+    const std::string remembered = deviceProfiles_.eqForDevice(deviceName.toStdString());
+    if (!remembered.empty()) {
+        const juce::File f(remembered);
+        if (f.existsAsFile()) {
+            if (lastEqPath_ != f.getFullPathName()) {
+                applyEQByPath(f);
+                logPanel_.log("Auto-switched EQ for " + deviceName + ": " + f.getFileName());
+            }
+        } else {
+            logPanel_.log("Remembered EQ missing for " + deviceName + ": " + f.getFullPathName(),
+                          LogPanel::Level::Warn);
+        }
+    }
+
+    if (deviceProfiles_.needsJackPrompt(deviceName.toStdString()))
+        showJackProfilePrompt();
+}
+
+void MainComponent::showJackProfilePrompt()
+{
+    const auto& jackProfiles = deviceProfiles_.jackHeadphoneProfiles();
+    if (jackProfiles.size() < 2)
+        return;
+
+    juce::PopupMenu menu;
+    menu.addSectionHeader("Which headphone is plugged in?");
+    juce::Component::SafePointer<MainComponent> safeThis(this);
+    const juce::String currentEq = lastEqPath_;
+
+    for (const auto& jp : jackProfiles) {
+        const juce::File f(jp.path);
+        const bool isCurrent = (jp.path == currentEq.toStdString());
+        menu.addItem(juce::String(jp.name), f.existsAsFile(), isCurrent,
+            [safeThis, f] {
+                if (!safeThis) return;
+                safeThis->applyEQByPath(f);
+            });
+    }
+
+    auto opts = juce::PopupMenu::Options();
+    if (isShowing())
+        opts = opts.withTargetComponent(&outputDeviceCombo_);
+    menu.showMenuAsync(opts);
+}
+
+void MainComponent::performAutoSwitchSystemOutput()
+{
+    if (!autoSwitchOutput_)
+        return;
+
+    const juce::String targetDevice = stereoEqMode_ ? "BlackHole 2ch" : "BlackHole 16ch";
+    if (findDeviceName(targetDevice).isEmpty()) {
+        logPanel_.log("Auto-switch skipped: " + targetDevice + " not found",
+                      LogPanel::Level::Warn);
+        return;
+    }
+
+    const juce::String curDefault = getDefaultSystemOutputDeviceName();
+    if (DeviceProfileStore::shouldSavePreviousOutput(curDefault.toStdString())) {
+        savedSystemOutputDevice_ = curDefault;
+        deviceProfiles_.setSavedPreviousOutput(curDefault.toStdString());
+        if (props_) {
+            props_->setValue("savedSystemOutput", savedSystemOutputDevice_);
+            props_->saveIfNeeded();
+        }
+    }
+
+    if (!curDefault.startsWith(targetDevice)) {
+        if (setSystemOutputDevice(targetDevice)) {
+            logPanel_.log("System output -> " + targetDevice
+                          + (savedSystemOutputDevice_.isNotEmpty()
+                                 ? (" (saved: " + savedSystemOutputDevice_ + ")")
+                                 : juce::String{}));
+        } else {
+            logPanel_.log("WARNING: failed to switch system output to " + targetDevice,
+                          LogPanel::Level::Warn);
+        }
+    }
+}
+
+void MainComponent::restoreSystemOutputOnQuit()
+{
+    const juce::String curDefault = getDefaultSystemOutputDeviceName();
+    if (DeviceProfileStore::shouldRestoreOnQuit(curDefault.toStdString(),
+                                                savedSystemOutputDevice_.toStdString()))
+    {
+        if (setSystemOutputDevice(savedSystemOutputDevice_)) {
+            savedSystemOutputDevice_.clear();
+            deviceProfiles_.setSavedPreviousOutput({});
+            if (props_) {
+                props_->removeValue("savedSystemOutput");
+                props_->saveIfNeeded();
+            }
+        }
+    }
+}
+
+void MainComponent::setAutoSwitchOutputEnabled(bool enabled)
+{
+    autoSwitchOutput_ = enabled;
+    if (props_) {
+        props_->setValue("autoSwitchOutput", autoSwitchOutput_);
+        props_->saveIfNeeded();
+    }
+
+    if (autoSwitchOutput_) {
+        performAutoSwitchSystemOutput();
+    } else {
+        const juce::String curDefault = getDefaultSystemOutputDeviceName();
+        if (DeviceProfileStore::shouldRestoreOnQuit(curDefault.toStdString(),
+                                                    savedSystemOutputDevice_.toStdString()))
+        {
+            if (setSystemOutputDevice(savedSystemOutputDevice_)) {
+                logPanel_.log("Restored system output -> " + savedSystemOutputDevice_);
+                savedSystemOutputDevice_.clear();
+                deviceProfiles_.setSavedPreviousOutput({});
+                if (props_) {
+                    props_->removeValue("savedSystemOutput");
+                    props_->saveIfNeeded();
+                }
+            }
+        }
+    }
 }
 
 } // namespace hearGOD

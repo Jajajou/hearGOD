@@ -7,6 +7,8 @@
 #include "HRIRPanel.h"
 #include "LogPanel.h"
 #include "SystemAudioSwitch.h"
+#include "TrayController.h"
+#include "hearGOD/device_profile_store.h"
 #include "hearGOD/sofa_loader.h"
 #include "hearGOD/peq_parser.h"
 #include "hearGOD/nuols_engine.h"
@@ -32,6 +34,19 @@ public:
 
     void paint(juce::Graphics& g) override;
     void resized() override;
+
+    // TrayController accessors
+    std::vector<TrayProfileItem> getTrayEQProfiles() const;
+    bool isEQBypassed() const noexcept { return lastEqPath_.isEmpty(); }
+    void selectEQProfileFromTray(int idx);
+    void bypassEQFromTray();
+    bool isStereoEqMode() const noexcept { return stereoEqMode_; }
+    void setStereoEqModeFromTray(bool stereo);
+    float getMasterGainDb() const noexcept { return processor_.config().masterGainDb; }
+    void setMasterGainFromTray(float db);
+    bool isAutoSwitchOutputEnabled() const noexcept { return autoSwitchOutput_; }
+    void setAutoSwitchOutputEnabled(bool enabled);
+    void logMessage(const juce::String& msg, LogPanel::Level lvl = LogPanel::Level::Info);
 
 private:
     juce::AudioDeviceManager deviceManager_;
@@ -110,8 +125,26 @@ private:
     juce::PropertiesFile::Options propsOptions_;
     std::unique_ptr<juce::PropertiesFile> props_;
 
+    // Daily-driver state (per-device EQ, 3.5 mm jack prompt, system output auto-switch)
+    DeviceProfileStore deviceProfiles_;
+    bool               autoSwitchOutput_ = true;
+    bool               restoringState_   = false;
+    juce::String       savedSystemOutputDevice_;
+    juce::String       lastActiveOutputDevice_;
+
     void saveState();
     void restoreState();
+    void saveDeviceProfiles();
+    void restoreDeviceProfiles();
+
+    juce::String currentOutputDeviceName() const;
+    void setStereoEqMode(bool stereo);
+    void applyEQByPath(const juce::File& f);
+    void recordEQForCurrentOutputDevice(const juce::File& f);
+    void handleOutputDeviceChanged(const juce::String& deviceName);
+    void showJackProfilePrompt();
+    void performAutoSwitchSystemOutput();
+    void restoreSystemOutputOnQuit();
 
     void timerCallback() override;
     void changeListenerCallback(juce::ChangeBroadcaster*) override;
