@@ -21,6 +21,7 @@ MainComponent::MainComponent()
     props_ = std::make_unique<juce::PropertiesFile>(propsOptions_);
 
     setSize(1100, 680);
+    processor_.onSampleRateChanged = [this](double sr) { handleSampleRateChanged(sr); };
     setupDeviceManager();
     setupControls();
     restoreState();
@@ -30,6 +31,7 @@ MainComponent::MainComponent()
 MainComponent::~MainComponent()
 {
     stopTimer();
+    processor_.onSampleRateChanged = nullptr;
     saveState();
     deviceManager_.removeChangeListener(this);
     deviceManager_.removeAudioCallback(&processor_);
@@ -37,6 +39,7 @@ MainComponent::~MainComponent()
 
 void MainComponent::timerCallback()
 {
+    processor_.pruneRetired();
     const auto& m = processor_.metrics();
 
     // Feed per-channel peaks to multi-meter

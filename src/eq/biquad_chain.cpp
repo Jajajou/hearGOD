@@ -117,31 +117,33 @@ void BiquadChain::rebuildSetup()
 
 void BiquadChain::processStereoInterleaved(float* data, int numFrames)
 {
-    if (!setup_ || coeffs_.empty()) return;
+    if (!setup_ || coeffs_.empty() || !data || numFrames <= 0) return;
 
-    int N = static_cast<int>(coeffs_.size());
-
-    // Stack buffers — no heap in RT path. MAX_BUFFER_FRAMES is compile-time upper bound.
+    // Stack buffers — no heap in RT path. Chunk by MAX_BUFFER_FRAMES so large blocks never overflow.
     float L[MAX_BUFFER_FRAMES], R[MAX_BUFFER_FRAMES];
-
-    for (int i = 0; i < numFrames; ++i) {
-        L[i] = data[2 * i];
-        R[i] = data[2 * i + 1];
-    }
-
     const float* in[2]  = { L, R };
     float*       out[2] = { L, R };
 
-    vDSP_biquadm(setup_, in, 1, out, 1, numFrames);
+    for (int offset = 0; offset < numFrames; offset += MAX_BUFFER_FRAMES) {
+        const int chunk = std::min(numFrames - offset, MAX_BUFFER_FRAMES);
+        float* slice = data + 2 * offset;
 
-    if (preampLinear_ != 1.0f) {
-        vDSP_vsmul(L, 1, &preampLinear_, L, 1, numFrames);
-        vDSP_vsmul(R, 1, &preampLinear_, R, 1, numFrames);
-    }
+        for (int i = 0; i < chunk; ++i) {
+            L[i] = slice[2 * i];
+            R[i] = slice[2 * i + 1];
+        }
 
-    for (int i = 0; i < numFrames; ++i) {
-        data[2 * i]     = L[i];
-        data[2 * i + 1] = R[i];
+        vDSP_biquadm(setup_, in, 1, out, 1, chunk);
+
+        if (preampLinear_ != 1.0f) {
+            vDSP_vsmul(L, 1, &preampLinear_, L, 1, chunk);
+            vDSP_vsmul(R, 1, &preampLinear_, R, 1, chunk);
+        }
+
+        for (int i = 0; i < chunk; ++i) {
+            slice[2 * i]     = L[i];
+            slice[2 * i + 1] = R[i];
+        }
     }
 }
 

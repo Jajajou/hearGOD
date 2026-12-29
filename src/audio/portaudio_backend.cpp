@@ -1,4 +1,5 @@
 #include "hearGOD/portaudio_backend.h"
+#include "hearGOD/output_limiter.h"
 #include <iostream>
 #include <cstring>
 #include <array>
@@ -9,6 +10,7 @@ struct CallbackUserData {
     NUOLSEngine*  engine;
     BiquadChain*  eq;
     PortAudioBackend::Stats* stats;
+    OutputLimiter limiter;
     PaStream*     stream = nullptr;  // set after Pa_OpenStream, for CPU load query
     int inputChannels;
     std::atomic<bool> swapLR{false};
@@ -61,30 +63,45 @@ bool PortAudioBackend::start()
     inParams.device = (config_.inputDevice >= 0)
                     ? config_.inputDevice
                     : Pa_GetDefaultInputDevice();
-    inParams.channelCount = config_.stereoEqMode ? 2 : config_.inputChannels;
-    inParams.sampleFormat = paFloat32 | paNonInterleaved;
-    inParams.suggestedLatency = Pa_GetDeviceInfo(inParams.device)->defaultLowInputLatency;
-
     PaStreamParameters outParams{};
     outParams.device = (config_.outputDevice >= 0)
                      ? config_.outputDevice
                      : Pa_GetDefaultOutputDevice();
+
+    if (inParams.device == paNoDevice || outParams.device == paNoDevice) {
+        std::cerr << "[PortAudio] Error: no valid input/output audio device.\n";
+        paTerm();
+        return false;
+    }
+    if (isLoopbackDevicePair(inParams.device, outParams.device)) {
+        std::cerr << "[PortAudio] BLOCKED: input and output cannot be the same device ("
+                  << inParams.device << ").\n";
+        paTerm();
+        return false;
+    }
+
+    inParams.channelCount = config_.stereoEqMode ? 2 : config_.inputChannels;
+    inParams.sampleFormat = paFloat32 | paNonInterleaved;
+    inParams.suggestedLatency = Pa_GetDeviceInfo(inParams.device)->defaultLowInputLatency;
+
     outParams.channelCount = config_.outputChannels;
     outParams.sampleFormat = paFloat32;
     outParams.suggestedLatency = Pa_GetDeviceInfo(outParams.device)->defaultLowOutputLatency;
+
+    double deviceSR = Pa_GetDeviceInfo(outParams.device)->defaultSampleRate;
+    deviceSampleRate_ = static_cast<int>(deviceSR);
 
     auto* ud = new CallbackUserData();
     ud->engine = engine_.get();
     ud->eq     = eq_.get();
     ud->stats  = &stats_;
+    ud->limiter.prepare(deviceSR);
     ud->inputChannels = config_.inputChannels;
     ud->swapLR        = config_.swapLR;
     ud->stereoEqMode  = config_.stereoEqMode;
     for (int i = 0; i < MAX_CHANNELS; ++i)
         ud->chPtrs[i] = ud->chBufs[i].data();
 
-    double deviceSR = Pa_GetDeviceInfo(outParams.device)->defaultSampleRate;
-    deviceSampleRate_ = static_cast<int>(deviceSR);
     PaError err = Pa_OpenStream(&stream_,
                                 &inParams, &outParams,
                                 deviceSR,
@@ -233,25 +250,29 @@ int PortAudioBackend::paCallback(const void* inputBuffer,
     const float* const* in = static_cast<const float* const*>(inputBuffer);
     float* out = static_cast<float*>(outputBuffer);
 
+    const int numFrames = static_cast<int>(framesPerBuffer);
+
     if (ud->stereoEqMode) {
         // Stereo passthrough: deinterleave non-interleaved L/R → interleaved output
-        const float* inL = in[0];
-        const float* inR = in[1];
-        for (unsigned long f = 0; f < framesPerBuffer; ++f) {
-            out[2 * f]     = inL[f];
-            out[2 * f + 1] = inR[f];
+        const float* inL = in ? in[0] : nullptr;
+        const float* inR = in ? in[1] : nullptr;
+        for (int f = 0; f < numFrames; ++f) {
+            out[2 * f]     = inL ? inL[f] : 0.0f;
+            out[2 * f + 1] = inR ? inR[f] : 0.0f;
         }
     } else {
-        ud->engine->process(in, out, ud->inputChannels);
+        ud->engine->processFrames(in, out, ud->inputChannels, numFrames);
     }
 
-    if (!ud->eq->isEmpty())
-        ud->eq->processStereoInterleaved(out, static_cast<int>(framesPerBuffer));
+    if (ud->eq && !ud->eq->isEmpty())
+        ud->eq->processStereoInterleaved(out, numFrames);
 
     if (ud->swapLR) {
-        for (unsigned long f = 0; f < framesPerBuffer; ++f)
+        for (int f = 0; f < numFrames; ++f)
             std::swap(out[2 * f], out[2 * f + 1]);
     }
+
+    ud->limiter.processStereoInterleaved(out, numFrames);
 
     // Update CPU load — Pa_GetStreamCpuLoad not available in static callback,
     // so we store stream pointer via a small trampoline

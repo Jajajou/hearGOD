@@ -26,6 +26,12 @@ public:
     // List available devices to stdout
     static void listDevices();
 
+    // True when inDevice and outDevice refer to the same valid PortAudio device.
+    static bool isLoopbackDevicePair(int inDevice, int outDevice) noexcept
+    {
+        return inDevice >= 0 && inDevice == outDevice;
+    }
+
     // Statistics (updated each callback)
     struct Stats {
         std::atomic<int> xrunCount{0};
