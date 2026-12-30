@@ -12,6 +12,8 @@
 #include "hearGOD/sofa_loader.h"
 #include "hearGOD/peq_parser.h"
 #include "hearGOD/autoeq_optimizer.h"
+#include "hearGOD/autoeq_catalog.h"
+#include "AutoEqPicker.h"
 #include "hearGOD/nuols_engine.h"
 #include "hearGOD/dfe_compensator.h"
 #include "hearGOD/head_tracker.h"
@@ -82,6 +84,9 @@ private:
 
     FRCurve currentRawFR_;
     FRCurve currentTarget_;
+    AutoEqCatalog autoEqCatalog_;
+    bool          autoEqCatalogScanned_ = false;
+    juce::String  lastAutoEqBrand_;
 
     enum class ABState { A, B, Bypass };
     ABState      abState_    = ABState::A;
@@ -199,6 +204,11 @@ private:
     void saveActiveProfile();
     void loadTargetCurve(const juce::File& f);
     void loadRawFR(const juce::File& f);
+    void ensureAutoEqCatalog();
+    void openRawFRPicker();
+    void openRawFRFileChooser();
+    void openTargetPicker();
+    void openTargetFileChooser();
     void calculateAutoEQ();
     void toggleABComparison();
     void setABSlot(bool isB);

@@ -420,4 +420,137 @@ void MainComponent::loadTargetCurve(const juce::File& f)
     }
 }
 
+void MainComponent::ensureAutoEqCatalog()
+{
+    if (autoEqCatalogScanned_) return;
+    autoEqCatalogScanned_ = true;
+
+    const auto exePath = juce::File::getSpecialLocation(juce::File::currentExecutableFile)
+                             .getFullPathName().toStdString();
+    const auto cwdPath = juce::File::getCurrentWorkingDirectory()
+                             .getFullPathName().toStdString();
+    const auto homeDir = juce::File::getSpecialLocation(juce::File::userHomeDirectory)
+                             .getFullPathName().toStdString();
+    const auto envDir  = juce::SystemStats::getEnvironmentVariable("HEARGOD_AUTOEQ_DIR", {})
+                             .toStdString();
+
+    const std::filesystem::path root = findAutoEqRoot(exePath, cwdPath, homeDir, envDir);
+    if (root.empty()) return;
+
+    std::vector<std::filesystem::path> extraTargets;
+    std::error_code ec;
+    const std::filesystem::path canonicalRoot = std::filesystem::weakly_canonical(root, ec);
+    const std::filesystem::path repoRoot =
+        (canonicalRoot.empty() ? root : canonicalRoot).parent_path().parent_path();
+    if (std::filesystem::is_directory(repoRoot, ec)) {
+        for (std::filesystem::directory_iterator it(repoRoot, ec), end; it != end; it.increment(ec)) {
+            if (ec || !it->is_regular_file(ec)) continue;
+            const auto p = it->path();
+            if (p.extension() == ".txt" && p.filename().string().find("Diamond") != std::string::npos)
+                extraTargets.push_back(p);
+        }
+    }
+
+    autoEqCatalog_ = scanAutoEqDirectory(root, extraTargets);
+    logPanel_.log("AutoEq catalog: "
+                  + juce::String(static_cast<int>(autoEqCatalog_.brands().size())) + " brands, "
+                  + juce::String(static_cast<int>(autoEqCatalog_.totalMeasurements())) + " models");
+}
+
+void MainComponent::openRawFRFileChooser()
+{
+    rawFRFileChooser_ = std::make_unique<juce::FileChooser>(
+        "Load headphone frequency response",
+        juce::File::getSpecialLocation(juce::File::userHomeDirectory), "*.csv;*.txt");
+    rawFRFileChooser_->launchAsync(
+        juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+        [this](const juce::FileChooser& fc) {
+            const auto f = fc.getResult();
+            if (f.existsAsFile()) loadRawFR(f);
+        });
+}
+
+void MainComponent::openRawFRPicker()
+{
+    ensureAutoEqCatalog();
+    if (autoEqCatalog_.totalMeasurements() == 0) {
+        openRawFRFileChooser();
+        return;
+    }
+
+    juce::Component::SafePointer<MainComponent> safeThis(this);
+    auto picker = std::make_unique<AutoEqPicker>(
+        autoEqCatalog_,
+        lastAutoEqBrand_,
+        [safeThis](const juce::File& f, const juce::String& brand) {
+            if (!safeThis) return;
+            safeThis->lastAutoEqBrand_ = brand;
+            safeThis->loadRawFR(f);
+        },
+        [safeThis] {
+            if (!safeThis) return;
+            safeThis->openRawFRFileChooser();
+        });
+
+    juce::CallOutBox::launchAsynchronously(std::move(picker), rawFRBtn_.getBounds(), this);
+}
+
+void MainComponent::openTargetFileChooser()
+{
+    targetFileChooser_ = std::make_unique<juce::FileChooser>(
+        "Load target curve",
+        juce::File::getSpecialLocation(juce::File::userHomeDirectory), "*.csv;*.txt");
+    targetFileChooser_->launchAsync(
+        juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+        [this](const juce::FileChooser& fc) {
+            const auto f = fc.getResult();
+            if (f.existsAsFile()) loadTargetCurve(f);
+        });
+}
+
+void MainComponent::openTargetPicker()
+{
+    ensureAutoEqCatalog();
+    const auto& targets = autoEqCatalog_.targets();
+    if (targets.empty()) {
+        openTargetFileChooser();
+        return;
+    }
+
+    juce::PopupMenu menu;
+    menu.addSectionHeader("Recommended Targets");
+    for (int i = 0; i < static_cast<int>(targets.size()); ++i) {
+        const auto& t = targets[static_cast<size_t>(i)];
+        if (!t.isRecommended) continue;
+        const bool active = (lastTargetPath_ == juce::String(t.path));
+        menu.addItem(100 + i, t.name, true, active);
+    }
+
+    juce::PopupMenu allSub;
+    for (int i = 0; i < static_cast<int>(targets.size()); ++i) {
+        const auto& t = targets[static_cast<size_t>(i)];
+        const bool active = (lastTargetPath_ == juce::String(t.path));
+        allSub.addItem(100 + i, t.name, true, active);
+    }
+    menu.addSubMenu("All Targets (" + juce::String(static_cast<int>(targets.size())) + ")", allSub);
+    menu.addSeparator();
+    menu.addItem(1, "Browse File...");
+
+    juce::Component::SafePointer<MainComponent> safeThis(this);
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&targetCurveBtn_),
+                       [safeThis](int id) {
+                           if (!safeThis || id == 0) return;
+                           if (id == 1) {
+                               safeThis->openTargetFileChooser();
+                               return;
+                           }
+                           const int idx = id - 100;
+                           const auto& tgts = safeThis->autoEqCatalog_.targets();
+                           if (idx >= 0 && idx < static_cast<int>(tgts.size())) {
+                               const juce::File f(tgts[static_cast<size_t>(idx)].path);
+                               if (f.existsAsFile()) safeThis->loadTargetCurve(f);
+                           }
+                       });
+}
+
 } // namespace hearGOD

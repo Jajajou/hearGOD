@@ -78,3 +78,26 @@ TEST(UiRedesignMath, SpeakerRadarProjectsFrontLeftRightBackAndHeightCorrectly)
     const auto lfe = projectSpeakerToRadar(speakerInfo(Channel::LFE), kCx, kCy, kEarR, kTopR);
     EXPECT_TRUE(lfe.isLFE);
 }
+
+TEST(UiRedesignMath, AlignedResultCurveRemovesPreampShiftToMatchTarget)
+{
+    const auto freqLut = buildFreqLut(256);
+    std::vector<std::pair<float, float>> rawNorm;
+    for (float f : freqLut)
+        rawNorm.emplace_back(f, (f < 200.0f) ? 3.0f : 0.0f);
+
+    // EQ with -12 dB preamp + -3 dB bass cut (matches rawNorm in bass, shifted by preamp)
+    std::vector<float> eqMag(freqLut.size(), -12.0f);
+    for (size_t i = 0; i < freqLut.size(); ++i) {
+        if (freqLut[i] < 200.0f)
+            eqMag[i] -= 3.0f;
+    }
+
+    const auto bandAligned = buildAlignedResultCurve(rawNorm, freqLut, eqMag, true, 1000.0f);
+    ASSERT_EQ(bandAligned.size(), freqLut.size());
+    EXPECT_NEAR(computeBandMeanDb(bandAligned, 300.0f, 3000.0f), 0.0f, 0.05f);
+    EXPECT_NEAR(bandAligned.front().second, 0.0f, 0.05f);
+
+    const auto freqAligned = buildAlignedResultCurve(rawNorm, freqLut, eqMag, false, 1000.0f);
+    EXPECT_NEAR(interpolateLogFreq(freqAligned, 1000.0f), 0.0f, 0.05f);
+}

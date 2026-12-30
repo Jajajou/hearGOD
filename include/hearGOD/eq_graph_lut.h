@@ -128,6 +128,34 @@ inline float computeBandMeanDb(const std::vector<std::pair<float, float>>& pts,
     return static_cast<float>(sum / static_cast<double>(kSamples));
 }
 
+// Build the post-EQ response curve (rawNorm + eqMag) and re-normalize it to the
+// same reference (300-3k band mean or single normFreq) so preampDb doesn't shift it off Target.
+inline std::vector<std::pair<float, float>> buildAlignedResultCurve(
+    const std::vector<std::pair<float, float>>& rawNorm,
+    const std::vector<float>& freqLut,
+    const std::vector<float>& eqMag,
+    bool useBandNorm,
+    float normFreq)
+{
+    if (rawNorm.empty() || freqLut.empty() || eqMag.empty())
+        return {};
+
+    const size_t cols = std::min(freqLut.size(), eqMag.size());
+    std::vector<std::pair<float, float>> out;
+    out.reserve(cols);
+    for (size_t x = 0; x < cols; ++x) {
+        const float f = freqLut[x];
+        out.emplace_back(f, interpolateLogFreq(rawNorm, f) + eqMag[x]);
+    }
+
+    const float ref = useBandNorm
+        ? computeBandMeanDb(out, 300.0f, 3000.0f)
+        : interpolateLogFreq(out, normFreq);
+    for (auto& p : out)
+        p.second -= ref;
+    return out;
+}
+
 // True if any non-DC spectrum bin rises above floorDb.
 inline bool spectrumHasVisibleEnergy(const float* specDb,
                                      int numBins,

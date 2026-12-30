@@ -54,6 +54,7 @@ set(CORE_SOURCES
     src/eq/biquad_chain.cpp
     src/eq/peq_parser.cpp
     src/eq/autoeq_optimizer.cpp
+    src/eq/autoeq_catalog.cpp
     src/config/config_file.cpp
     src/config/device_profile_store.cpp
 )
@@ -135,6 +136,7 @@ if(BUILD_TESTING)
         tests/test_xrun_tracker.cpp
         tests/test_daily_driver.cpp
         tests/test_autoeq.cpp
+        tests/test_autoeq_catalog.cpp
         tests/test_ui_redesign.cpp
         src/gui/HearGodAudioProcessor.cpp
         src/gui/LaunchAgentHelper.cpp
@@ -181,6 +183,7 @@ target_sources(hearGOD_app PRIVATE
     src/gui/MainComponent_files.cpp
     src/gui/MainComponent_profiles.cpp
     src/gui/MainComponent_state.cpp
+    src/gui/AutoEqPicker.cpp
     src/gui/HearGodAudioProcessor.cpp
     src/gui/EQGraph.cpp
     src/gui/MultiChannelMeter.cpp

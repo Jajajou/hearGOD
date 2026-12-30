@@ -15,13 +15,17 @@ struct FRPoint {
 using FRCurve = std::vector<std::pair<float, float>>;
 
 struct AutoEQOptions {
-    int   maxFilters = 10;
-    float sampleRate = 48000.0f;
-    float minFreq    = 20.0f;
-    float maxFreq    = 16000.0f;
-    float minQ       = 0.4f;
-    float maxQ       = 6.0f;
-    float maxGainDb  = 12.0f;
+    int   maxFilters     = 10;
+    float sampleRate     = 48000.0f;
+    float minFreq        = 20.0f;
+    float maxFreq        = 16000.0f;
+    float minQ           = 0.4f;
+    float maxQ           = 6.0f;
+    float maxGainDb      = 12.0f;
+    bool  smoothCurves   = true;
+    bool  tameHighTreble = true;
+    float maxHighBoostDb = 4.5f;
+    float maxHighQ       = 2.5f;
 };
 
 // Steady-state magnitude response (dB) of a single biquad at freqHz.

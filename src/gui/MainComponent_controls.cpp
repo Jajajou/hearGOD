@@ -118,32 +118,12 @@ void MainComponent::setupControls()
 
     rawFRBtn_.setButtonText("Raw FR...");
     styleSecondaryBtn(rawFRBtn_, 0xFF22D3EE);
-    rawFRBtn_.onClick = [this] {
-        rawFRFileChooser_ = std::make_unique<juce::FileChooser>(
-            "Load headphone frequency response",
-            juce::File::getSpecialLocation(juce::File::userHomeDirectory), "*.csv;*.txt");
-        rawFRFileChooser_->launchAsync(
-            juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
-            [this](const juce::FileChooser& fc) {
-                const auto f = fc.getResult();
-                if (f.existsAsFile()) loadRawFR(f);
-            });
-    };
+    rawFRBtn_.onClick = [this] { openRawFRPicker(); };
     addAndMakeVisible(rawFRBtn_);
 
     targetCurveBtn_.setButtonText("Target...");
     styleSecondaryBtn(targetCurveBtn_, 0xFFE2E8F0);
-    targetCurveBtn_.onClick = [this] {
-        targetFileChooser_ = std::make_unique<juce::FileChooser>(
-            "Load target curve",
-            juce::File::getSpecialLocation(juce::File::userHomeDirectory), "*.csv;*.txt");
-        targetFileChooser_->launchAsync(
-            juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
-            [this](const juce::FileChooser& fc) {
-                const auto f = fc.getResult();
-                if (f.existsAsFile()) loadTargetCurve(f);
-            });
-    };
+    targetCurveBtn_.onClick = [this] { openTargetPicker(); };
     addAndMakeVisible(targetCurveBtn_);
 
     // Hero Calc EQ button

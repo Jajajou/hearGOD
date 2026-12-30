@@ -258,3 +258,37 @@ TEST(AutoEQOptimizer, LoudnessMatchedBypassChainStaysFiniteAndWithinZeroDbfs)
     // -5 dB of 0.8 ≈ 0.45
     EXPECT_NEAR(peak, 0.8f * std::pow(10.0f, -5.0f / 20.0f), 0.05f);
 }
+
+TEST(AutoEQOptimizer, TamesHighTrebleCouplerNotchesWithoutExtremePreamp)
+{
+    // Simulate a realistic IEM raw FR relative to target:
+    // mild +2 dB bass, -2 dB upper-bass hump at 200 Hz, and a sharp IEC711 coupler
+    // resonance peak (+5 dB @ 8 kHz) followed by a deep cancellation notch (-14 dB @ 11 kHz).
+    FRCurve rawFR;
+    for (float f : makeLogGrid(20.0f, 20000.0f, 200)) {
+        const float bass  = -2.0f / (1.0f + std::pow(f / 80.0f, 2.0f));
+        const float hump  =  2.0f * std::exp(-0.5f * std::pow(std::log2(f / 200.0f) / 0.45f, 2.0f));
+        const float peak8 =  5.0f * std::exp(-0.5f * std::pow(std::log2(f / 8000.0f) / 0.12f, 2.0f));
+        const float dip11 = -14.0f * std::exp(-0.5f * std::pow(std::log2(f / 11000.0f) / 0.14f, 2.0f));
+        rawFR.emplace_back(f, 75.0f + bass + hump + peak8 + dip11);
+    }
+    FRCurve target = makeFlatTarget(0.0f);
+
+    AutoEQOptions opts;
+    opts.maxFilters = 10;
+    opts.sampleRate = 48000.0f;
+    const PEQPreset eq = optimizePEQ(rawFR, target, opts);
+
+    ASSERT_FALSE(eq.filters.empty());
+    // Must not blow headroom chasing the 11 kHz coupler dip
+    EXPECT_GE(eq.preampDb, -6.5f);
+    for (const auto& f : eq.filters) {
+        if (f.freqHz > 8000.0f) {
+            EXPECT_LE(f.gainDb, 5.0f) << "Excessive high-treble boost at " << f.freqHz << " Hz";
+            EXPECT_LE(f.Q, 3.0f) << "Overly sharp high-treble Q at " << f.freqHz << " Hz";
+        }
+    }
+    // 20..5000 Hz tonal accuracy must still be tightly fitted
+    const double lowMidRms = computeAlignedRmsErrorDb(rawFR, target, eq, opts.sampleRate, 20.0f, 5000.0f);
+    EXPECT_LT(lowMidRms, 0.5);
+}

@@ -114,6 +114,19 @@ Nếu còn muốn: dùng Vision có sẵn trong macOS (`VNDetectFaceRectanglesRe
 - Tắt hai workflow trên GitHub (`CI`, `release.yml`) và xóa `.github/workflows/`.
 - Dùng `scripts/ci.sh` (build `hearGOD_tests`, `hearGOD_app`, `hearGOD`, kiểm tra binary `.app` + `codesign` + `ctest`), `scripts/release.sh` (đóng gói `.dmg`), và `.githooks/pre-push`.
 
+### 11. Kho AutoEq trong app, làm mượt `Calc EQ` & căn khớp `EQGraph` (đã xong — #26)
+
+- Tích hợp `AutoEqCatalog` + `AutoEqPicker` (Hãng -> Tai nghe, tìm kiếm, thanh chữ cái `# A–Z`) cho `Raw FR...` và menu `Target...`.
+- Làm mượt bước đầu `optimizePEQ` trên 6–8 kHz và tự căn đường `Raw + EQ` khớp `Target` trên `EQGraph`.
+
+### 12. Nghiên cứu Target riêng & sửa lõi `DFE` / `optimizePEQ` cho chuỗi SOFA (nghe nhạc & xem phim)
+
+- **Vấn đề:** Các target phổ biến (Harman Over-Ear 2018, Harman In-Ear 2019, PEQdB Diamond) được đo để nghe stereo thẳng. Khi đi qua `hearGOD` (SOFA/BRIR + bù `DFE` theo trung bình mọi hướng), nền âm đã có màu phòng/vành tai ảo. Nếu cộng thêm target có dải bass/pinna theo stereo truyền thống hoặc lỗi DFE/HS đẩy treble 12–16 kHz có thể bị chói hoặc thiếu cân bằng khi xem phim Atmos 9.1.6 hoặc nghe nhạc.
+- **Mục tiêu:**
+  1. Đo đáp tuyến tổng (SOFA + DFE + EQ tai nghe) trên các bộ chủ lực (`SADIE II D1 BRIR`, `SADIE II D1 HRIR`, `dtf_nh1230`, `FABIAN`) so với loa kiểm âm trong phòng chuẩn.
+  2. Sửa lõi `DFECompensator` (không DFE lặp lên bộ đã chuẩn hoá, regularization dải cao, cửa sổ trực tiếp cho BRIR) và `optimizePEQ` (chặn HS lách trần treble, nhận biết rig `711`/`5128`).
+  3. Thiết kế Target riêng (hai chế độ: **Nhạc** và **Phim Atmos**) và kiểm chứng mù A/B cùng độ to ngay trong `hearGOD` trên các tai nghe đang dùng (`HE400se`, `Moondrop Chu`, `KZ Castor Pro`).
+
 ## Đang mở
 
 1. Nghe kiểm chứng `Xruns` (#7 Bước 2) và đo `check.sh cpu` / `check.sh shot` trên bản app mới khi bạn rảnh (hoặc tự chạy `scripts/install_app.sh` nếu muốn cập nhật `/Applications/hearGOD.app`).
