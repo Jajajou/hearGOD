@@ -14,6 +14,16 @@ void MainComponent::setupControls()
 {
     // Spatial stage / SOFA panel
     hrirPanel_.onSofaLoaded = [this](const juce::File& f) { loadSOFA(f); };
+    hrirPanel_.onDfeToggled = [this](bool enabled) {
+        currentSofaDfe_ = enabled;
+        if (lastSofaPath_.isNotEmpty()) {
+            dfeBySofa_[lastSofaPath_.toStdString()] = enabled;
+            saveState();
+            const juce::File f(lastSofaPath_);
+            if (f.existsAsFile())
+                loadSOFA(f);
+        }
+    };
     addAndMakeVisible(hrirPanel_);
 
     // Header Master Gain slider + readout
@@ -299,7 +309,7 @@ void MainComponent::setupControls()
     statusBar_.setColour(juce::Label::backgroundColourId, juce::Colour(kSurface));
     statusBar_.setFont(juce::Font(juce::FontOptions{}.withHeight(11.5f)));
     statusBar_.setText(juce::String("hearGOD v") + JUCE_APPLICATION_VERSION_STRING
-                       + "  ·  Shortcut: B for loudness-matched A/B",
+                       + juce::String::fromUTF8("  \xC2\xB7  Shortcut: B for loudness-matched A/B"),
                        juce::dontSendNotification);
     statusBar_.setJustificationType(juce::Justification::centredLeft);
     addAndMakeVisible(statusBar_);

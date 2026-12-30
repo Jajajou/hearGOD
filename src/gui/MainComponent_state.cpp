@@ -7,6 +7,12 @@ void MainComponent::saveState()
 {
     if (!props_) return;
     props_->setValue("sofaPath",         lastSofaPath_);
+    {
+        juce::StringArray dfeLines;
+        for (const auto& [k, v] : dfeBySofa_)
+            dfeLines.add(juce::String(k) + "\t" + (v ? "1" : "0"));
+        props_->setValue("dfeBySofa", dfeLines.joinIntoString("\n"));
+    }
     props_->setValue("eqPath",           lastEqPath_);
     props_->setValue("rawFRPath",        lastRawFRPath_);
     props_->setValue("targetPath",       lastTargetPath_);
@@ -77,6 +83,19 @@ void MainComponent::restoreState()
         processor_.setStereoEqMode(true);
         multiMeter_.setActiveChannels(2);
         hrirPanel_.setStereoMode(true);
+    }
+
+    // Restore per-SOFA DFE toggles before loading SOFA
+    dfeBySofa_.clear();
+    {
+        juce::StringArray dfeLines;
+        dfeLines.addLines(props_->getValue("dfeBySofa"));
+        for (const auto& line : dfeLines) {
+            const int tab = line.lastIndexOfChar('\t');
+            if (tab > 0)
+                dfeBySofa_[line.substring(0, tab).toStdString()] =
+                    (line.substring(tab + 1).trim() == "1");
+        }
     }
 
     // Reload SOFA

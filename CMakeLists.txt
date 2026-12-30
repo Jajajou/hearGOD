@@ -126,6 +126,7 @@ if(BUILD_TESTING)
         tests/test_fdl.cpp
         tests/test_biquad.cpp
         tests/test_sofa.cpp
+        tests/test_dfe.cpp
         tests/test_peq.cpp
         tests/test_integration.cpp
         tests/test_head_rotation.cpp

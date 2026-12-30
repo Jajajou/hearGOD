@@ -96,8 +96,8 @@ void MainComponent::timerCallback()
         const int    frames = processor_.config().bufferFrames;
         if (std::abs(sr - lastDisplayedSr_) > 0.1 || frames != lastDisplayedFrames_) {
             const double latMs = sr > 0.0 ? (frames / sr) * 1000.0 : 0.0;
-            latencyLabel_.setText(juce::String(latMs, 1) + " ms · "
-                                  + juce::String(frames) + " f · "
+            latencyLabel_.setText(juce::String(latMs, 1) + juce::String::fromUTF8(" ms \xC2\xB7 ")
+                                  + juce::String(frames) + juce::String::fromUTF8(" f \xC2\xB7 ")
                                   + juce::String(static_cast<int>(sr)) + " Hz",
                                   juce::dontSendNotification);
             lastDisplayedSr_     = sr;

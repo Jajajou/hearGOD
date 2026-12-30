@@ -161,6 +161,21 @@ TEST(ChannelLayout, FallsBackToAtmos916WhenUnavailableOrUnsupported)
     EXPECT_EQ(unknownResult.map, defaultAtmos916Layout());
 }
 
+TEST(ChannelLayout, RejectsSequentialOneToSixteenPlaceholderAndMapsRealBlackHoleOutput)
+{
+    // BlackHole 16ch ScopeInput reports sequential 1..16 channel numbers as CoreAudio labels,
+    // which would misroute slots 6..15 (turning BL/BR/LW/RW/TSR into INVALID '?').
+    const std::array<uint32_t, 16> seqPlaceholder = {
+        1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16
+    };
+    auto res = mapCoreAudioLabels(seqPlaceholder.data(), static_cast<int>(seqPlaceholder.size()));
+    EXPECT_FALSE(res.fromDevice);
+    EXPECT_EQ(res.activeChannels, 16);
+    EXPECT_EQ(res.map, defaultAtmos916Layout());
+    for (int i = 0; i < 16; ++i)
+        EXPECT_NE(res.map[i], Channel::INVALID) << "Slot " << i << " became INVALID";
+}
+
 TEST(ChannelLayout, MapsAlternateCoreAudioLabels)
 {
     EXPECT_EQ(channelFromCoreAudioLabel(16), Channel::TBL);  // TopBackLeft

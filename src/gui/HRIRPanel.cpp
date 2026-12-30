@@ -20,6 +20,18 @@ HRIRPanel::HRIRPanel()
 {
     setChannelLayout(defaultAtmos916Layout(), MAX_CHANNELS);
 
+    dfeBtn_.setButtonText("DFE");
+    dfeBtn_.setClickingTogglesState(true);
+    dfeBtn_.setToggleState(true, juce::dontSendNotification);
+    dfeBtn_.setTooltip("Diffuse-Field EQ (OFF for already DF-equalized SOFAs like SADIE D1; ON for raw HRIRs like FABIAN)");
+    dfeBtn_.onClick = [this] {
+        updateDfeButtonStyle();
+        if (onDfeToggled)
+            onDfeToggled(dfeBtn_.getToggleState());
+    };
+    updateDfeButtonStyle();
+    addAndMakeVisible(dfeBtn_);
+
     browseBtn_.setButtonText("Change SOFA");
     browseBtn_.onClick = [this] { openFilePicker(); };
     browseBtn_.setColour(juce::TextButton::buttonColourId,  juce::Colour(0xFF262B38));
@@ -48,24 +60,55 @@ void HRIRPanel::styleLabel(juce::Label& l, juce::Colour c, float sz, bool bold)
     l.setJustificationType(juce::Justification::centredLeft);
 }
 
+void HRIRPanel::updateDfeButtonStyle()
+{
+    const bool on = dfeBtn_.getToggleState();
+    dfeBtn_.setColour(juce::TextButton::buttonColourId,   juce::Colour(0xFF262B38));
+    dfeBtn_.setColour(juce::TextButton::buttonOnColourId, juce::Colour(kAccent));
+    dfeBtn_.setColour(juce::TextButton::textColourOffId,  juce::Colour(kMuted));
+    dfeBtn_.setColour(juce::TextButton::textColourOnId,   juce::Colour(kText));
+    dfeBtn_.setButtonText(on ? "DFE" : "DFE");
+}
+
+void HRIRPanel::setDfeEnabled(bool enabled)
+{
+    dfeBtn_.setToggleState(enabled, juce::dontSendNotification);
+    updateDfeButtonStyle();
+    refreshSofaStatusText();
+}
+
+void HRIRPanel::refreshSofaStatusText()
+{
+    if (!sofaLoaded_) return;
+    sofaStatusLabel_.setText(
+        juce::String("Loaded (") + layoutLabel(numChannels_, stereoMode_) + ") "
+        + juce::String::fromUTF8("\xC2\xB7 ")
+        + (dfeBtn_.getToggleState() ? "DFE ON" : "DFE OFF"),
+        juce::dontSendNotification);
+    sofaStatusLabel_.setColour(juce::Label::textColourId, juce::Colour(kGreen));
+}
+
 void HRIRPanel::setChannelLayout(const ChannelMap& map, int activeChannels)
 {
     rows_.clear();
     rows_.reserve(MAX_CHANNELS);
     for (size_t i = 0; i < static_cast<size_t>(MAX_CHANNELS); ++i) {
+        const bool valid = (map[i] != Channel::INVALID);
         const auto& info = speakerInfo(map[i]);
         rows_.push_back({
             info.tag,
             info.name,
             info.position.azimuth,
             info.position.elevation,
-            info.isLFE
+            info.isLFE,
+            valid
         });
     }
     numChannels_ = std::clamp(activeChannels, 1, MAX_CHANNELS);
     nodeCenters_.assign(static_cast<size_t>(numChannels_), {});
     if (selectedSlot_ >= numChannels_) selectedSlot_ = -1;
     updateSelectedReadout();
+    refreshSofaStatusText();
     repaint();
 }
 
@@ -80,6 +123,7 @@ void HRIRPanel::setNumChannels(int n)
 {
     numChannels_ = std::clamp(n, 1, MAX_CHANNELS);
     nodeCenters_.assign(static_cast<size_t>(numChannels_), {});
+    refreshSofaStatusText();
     repaint();
 }
 
@@ -87,6 +131,7 @@ void HRIRPanel::setStereoMode(bool isStereo)
 {
     if (stereoMode_ != isStereo) {
         stereoMode_ = isStereo;
+        refreshSofaStatusText();
         repaint();
     }
 }
@@ -124,20 +169,20 @@ void HRIRPanel::tickPeaks()
 void HRIRPanel::showSOFAInfo(const juce::String& path, int measurements,
                              int irLength, int sampleRate)
 {
+    sofaLoaded_ = true;
     const juce::File f(path);
     sofaNameLabel_.setText(f.getFileName(), juce::dontSendNotification);
     sofaMetaLabel_.setText(
-        juce::String(measurements) + " pos · " +
-        juce::String(irLength) + "-tap · " +
+        juce::String(measurements) + juce::String::fromUTF8(" pos \xC2\xB7 ") +
+        juce::String(irLength) + juce::String::fromUTF8("-tap \xC2\xB7 ") +
         juce::String(sampleRate / 1000) + " kHz",
         juce::dontSendNotification);
-    sofaStatusLabel_.setText(juce::String("Loaded (") + layoutLabel(numChannels_, stereoMode_) + ")",
-                             juce::dontSendNotification);
-    sofaStatusLabel_.setColour(juce::Label::textColourId, juce::Colour(kGreen));
+    refreshSofaStatusText();
 }
 
 void HRIRPanel::showLoading(const juce::String& fileName)
 {
+    sofaLoaded_ = false;
     sofaNameLabel_.setText(fileName, juce::dontSendNotification);
     sofaMetaLabel_.setText("", juce::dontSendNotification);
     sofaStatusLabel_.setText("Loading SOFA...", juce::dontSendNotification);
@@ -146,6 +191,7 @@ void HRIRPanel::showLoading(const juce::String& fileName)
 
 void HRIRPanel::showError(const juce::String& msg)
 {
+    sofaLoaded_ = false;
     sofaStatusLabel_.setText(msg, juce::dontSendNotification);
     sofaStatusLabel_.setColour(juce::Label::textColourId, juce::Colour(kRed));
 }
@@ -153,9 +199,10 @@ void HRIRPanel::showError(const juce::String& msg)
 void HRIRPanel::resized()
 {
     auto area = getLocalBounds().reduced(12);
-    area.removeFromTop(22); // space for card header + Change SOFA button
+    area.removeFromTop(22); // space for card header + DFE / Change SOFA buttons
 
     browseBtn_.setBounds(getWidth() - 108, 8, 96, 24);
+    dfeBtn_.setBounds(getWidth() - 160, 8, 46, 24);
 
     sofaNameLabel_.setBounds(area.removeFromTop(20));
     sofaMetaLabel_.setBounds(area.removeFromTop(16));
@@ -175,12 +222,12 @@ void HRIRPanel::updateSelectedReadout()
     }
 
     const auto& r = rows_[static_cast<size_t>(selectedSlot_)];
-    juce::String txt = juce::String(r.tag) + " · " + juce::String(r.name);
+    juce::String txt = juce::String(r.tag) + juce::String::fromUTF8(" \xC2\xB7 ") + juce::String(r.name);
     if (r.isLFE)
         txt += " (LPF 125 Hz)";
     else
-        txt += " (" + juce::String(static_cast<int>(r.azimuth)) + "° / "
-             + juce::String(static_cast<int>(r.elevation)) + "°)";
+        txt += " (" + juce::String(static_cast<int>(r.azimuth)) + juce::String::fromUTF8("\xC2\xB0 / ")
+             + juce::String(static_cast<int>(r.elevation)) + juce::String::fromUTF8("\xC2\xB0)");
     selectedSpeakerLabel_.setText(txt, juce::dontSendNotification);
     selectedSpeakerLabel_.setColour(juce::Label::textColourId, juce::Colour(kText));
 }
@@ -191,6 +238,8 @@ void HRIRPanel::mouseDown(const juce::MouseEvent& e)
     int hit = -1;
     float bestDist = 18.0f;
     for (int i = 0; i < numChannels_ && i < static_cast<int>(nodeCenters_.size()); ++i) {
+        if (i < static_cast<int>(rows_.size()) && !rows_[static_cast<size_t>(i)].isValid)
+            continue;
         const float d = pos.getDistanceFrom(nodeCenters_[static_cast<size_t>(i)]);
         if (d < bestDist) {
             bestDist = d;
@@ -214,15 +263,15 @@ void HRIRPanel::paint(juce::Graphics& g)
 
     g.setColour(juce::Colour(kMuted));
     g.setFont(titleFont_);
-    g.drawText(juce::String("SPATIAL STAGE  ·  ") + layoutLabel(numChannels_, stereoMode_),
-               12, 10, getWidth() - 124, 18, juce::Justification::centredLeft);
+    g.drawText(juce::String::fromUTF8("SPATIAL STAGE  \xC2\xB7  ") + layoutLabel(numChannels_, stereoMode_),
+               12, 10, getWidth() - 172, 18, juce::Justification::centredLeft);
 
-    const float topY    = 96.0f;
-    const float bottomY = static_cast<float>(getHeight()) - 28.0f;
-    const float availH  = std::max(60.0f, bottomY - topY);
+    const float topY    = 98.0f;
+    const float bottomY = static_cast<float>(getHeight()) - 34.0f;
+    const float availH  = std::max(56.0f, bottomY - topY);
     const float availW  = static_cast<float>(getWidth()) - 24.0f;
-    const float maxR    = std::min(availW, availH) * 0.43f;
-    const float earR    = std::max(28.0f, maxR);
+    const float maxR    = std::max(22.0f, std::min(availW, availH) * 0.42f - 10.0f);
+    const float earR    = maxR;
     const float topR    = earR * 0.62f;
     const float cx      = b.getCentreX();
     const float cy      = topY + availH * 0.5f;
@@ -253,6 +302,7 @@ void HRIRPanel::paint(juce::Graphics& g)
     const int limit = std::min(numChannels_, static_cast<int>(rows_.size()));
     for (int i = 0; i < limit; ++i) {
         const auto& row = rows_[static_cast<size_t>(i)];
+        if (!row.isValid) continue;
         SpeakerInfo info{ static_cast<Channel>(i), row.tag, row.name,
                           { row.azimuth, row.elevation, 1.0f }, row.isLFE };
         const auto pt = projectSpeakerToRadar(info, cx, cy, earR, topR);

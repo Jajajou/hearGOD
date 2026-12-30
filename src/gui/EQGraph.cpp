@@ -389,7 +389,7 @@ void EQGraph::rebuildStaticCache(int w, int h, float scale)
     } else {
         g.setColour(juce::Colour(kText));
         g.setFont(emptyFont_);
-        g.drawText("No EQ loaded — select a profile or load Raw FR + Target",
+        g.drawText(juce::String::fromUTF8("No EQ loaded \xE2\x80\x94 select a profile or load Raw FR + Target"),
                    juce::Rectangle<float>(W, H).reduced(12.0f),
                    juce::Justification::centred);
     }

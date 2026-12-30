@@ -252,7 +252,7 @@ int main(int argc, char** argv)
         // --- Diffuse-Field EQ (on by default, --no-dfe to skip) ---
         if (!noDFE) {
             auto allHrirs = sofa.getAllHRIRs();
-            dfe.compute(allHrirs, sofa.irLength());
+            dfe.compute(allHrirs, sofa.irLength(), 0, deviceSR);
             if (dfe.isReady()) {
                 for (int chIdx = 0; chIdx < hearGOD::MAX_CHANNELS; ++chIdx) {
                     if (!loadedChannels[chIdx]) continue;

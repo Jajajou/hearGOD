@@ -119,13 +119,15 @@ Nếu còn muốn: dùng Vision có sẵn trong macOS (`VNDetectFaceRectanglesRe
 - Tích hợp `AutoEqCatalog` + `AutoEqPicker` (Hãng -> Tai nghe, tìm kiếm, thanh chữ cái `# A–Z`) cho `Raw FR...` và menu `Target...`.
 - Làm mượt bước đầu `optimizePEQ` trên 6–8 kHz và tự căn đường `Raw + EQ` khớp `Target` trên `EQGraph`.
 
-### 12. Nghiên cứu Target riêng & sửa lõi `DFE` / `optimizePEQ` cho chuỗi SOFA (nghe nhạc & xem phim)
+### 12. Sửa lõi `DFE` / `optimizePEQ` & nút bật/tắt `DFE` theo SOFA (đã xong — #28)
 
-- **Vấn đề:** Các target phổ biến (Harman Over-Ear 2018, Harman In-Ear 2019, PEQdB Diamond) được đo để nghe stereo thẳng. Khi đi qua `hearGOD` (SOFA/BRIR + bù `DFE` theo trung bình mọi hướng), nền âm đã có màu phòng/vành tai ảo. Nếu cộng thêm target có dải bass/pinna theo stereo truyền thống hoặc lỗi DFE/HS đẩy treble 12–16 kHz có thể bị chói hoặc thiếu cân bằng khi xem phim Atmos 9.1.6 hoặc nghe nhạc.
-- **Mục tiêu:**
-  1. Đo đáp tuyến tổng (SOFA + DFE + EQ tai nghe) trên các bộ chủ lực (`SADIE II D1 BRIR`, `SADIE II D1 HRIR`, `dtf_nh1230`, `FABIAN`) so với loa kiểm âm trong phòng chuẩn.
-  2. Sửa lõi `DFECompensator` (không DFE lặp lên bộ đã chuẩn hoá, regularization dải cao, cửa sổ trực tiếp cho BRIR) và `optimizePEQ` (chặn HS lách trần treble, nhận biết rig `711`/`5128`).
-  3. Thiết kế Target riêng (hai chế độ: **Nhạc** và **Phim Atmos**) và kiểm chứng mù A/B cùng độ to ngay trong `hearGOD` trên các tai nghe đang dùng (`HE400se`, `Moondrop Chu`, `KZ Castor Pro`).
+- **Vấn đề:** `DFECompensator` chạy lặp lên bộ đã chuẩn hoá DF (`SADIE II D1`) và đẩy treble `12–16 kHz` (+4 đến +12 dB), còn `optimizePEQ` đặt HighShelf xuống `5.4 kHz` để lách giới hạn dải cao. Ngoài ra trên GUI chưa có nút `DFE` (On/Off) để nghe đối chiếu từng bộ SOFA theo chuẩn Møller/Bernschütz.
+- **Đã xong:**
+  1. Sửa toán học `DFECompensator`: dùng phổ RMS, cửa sổ âm trực tiếp (~25 ms) cho BRIR, làm mượt `1/4` quãng tám và regularization dải cao (`> 7.5 kHz` tối đa `+2 dB`), bỏ ngưỡng đoán ngầm.
+  2. Thêm nút `DFE` (On/Off) trên `HRIRPanel` lưu theo từng SOFA (mặc định OFF cho `SADIE II D1` / `dtf_*`, ON cho HRIR thô như `FABIAN`).
+  3. Sửa `optimizePEQ`: phạt đáp tuyến cộng gộp vượt ngưỡng trên `7.8 kHz` (chặn HighShelf lách trần), hạn chế filter Q cao vụn ở bass, hỗ trợ `measurementRig` (`711` vs `5128`).
+  4. Sửa lỗi hiển thị UTF-8 (`·`, `°`, `—`) và ẩn slot `INVALID` trên radar loa `HRIRPanel`.
+  5. Sửa `readDeviceChannelLayout`: BlackHole 16ch báo nhãn `1..16` trên `ScopeInput` khiến 7 kênh surround/height bị thành `?` (`INVALID`) và bỏ phát; tự bỏ qua nhãn `1..N` giả và đọc đúng layout Atmos 9.1.6 từ `ScopeOutput`.
 
 ## Đang mở
 
