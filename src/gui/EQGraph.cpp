@@ -269,6 +269,9 @@ void EQGraph::rebuildStaticCache(int w, int h, float scale)
 
     const auto rawNorm    = normalizedCopy(rawFRRaw_, rawFROffset_);
     const auto targetNorm = normalizedCopy(targetRaw_);
+    const auto resultNorm = (!rawNorm.empty() && hasPreset_ && !eqMag_.empty())
+        ? buildAlignedResultCurve(rawNorm, freqLut_, eqMag_, useBandNorm_, normFreq_)
+        : std::vector<std::pair<float, float>>{};
 
     // Choose symmetric dB span that fits all visible curves without clipping the top/bottom.
     float maxAbsDb = 15.0f;
@@ -278,8 +281,12 @@ void EQGraph::rebuildStaticCache(int w, int h, float scale)
     for (const auto& p : targetNorm)
         if (p.first >= 20.0f && p.first <= 20000.0f)
             maxAbsDb = std::max(maxAbsDb, std::abs(p.second));
-    for (float v : eqMag_)
-        maxAbsDb = std::max(maxAbsDb, std::abs(v));
+    for (const auto& p : resultNorm)
+        maxAbsDb = std::max(maxAbsDb, std::abs(p.second));
+    if (rawNorm.empty()) {
+        for (float v : eqMag_)
+            maxAbsDb = std::max(maxAbsDb, std::abs(v));
+    }
 
     const float kDbRange = (maxAbsDb <= 18.0f) ? 20.0f : (maxAbsDb <= 24.0f ? 26.0f : 32.0f);
     const float stepDb   = (kDbRange > 22.0f) ? 10.0f : 10.0f;
@@ -346,18 +353,13 @@ void EQGraph::rebuildStaticCache(int w, int h, float scale)
         g.setColour(juce::Colour(kRawFR).withAlpha(0.85f));
         g.strokePath(buildCurvePath(rawNorm, w, H, kDbRange), juce::PathStrokeType(1.8f));
 
-        if (hasPreset_ && !eqMag_.empty()) {
+        if (!resultNorm.empty()) {
             juce::Path result;
-            bool started = false;
-            const int cols = std::min({ static_cast<int>(eqMag_.size()),
-                                        w,
-                                        static_cast<int>(freqLut_.size()) });
-            for (int x = 0; x < cols; ++x) {
-                const float db = interpolateLogFreq(rawNorm, freqLut_[static_cast<size_t>(x)])
-                               + eqMag_[static_cast<size_t>(x)];
-                const float y  = yForDb(db, H, kDbRange);
-                if (!started) { result.startNewSubPath(static_cast<float>(x), y); started = true; }
-                else          { result.lineTo(static_cast<float>(x), y); }
+            const size_t cols = std::min(resultNorm.size(), static_cast<size_t>(w));
+            for (size_t x = 0; x < cols; ++x) {
+                const float y = yForDb(resultNorm[x].second, H, kDbRange);
+                if (x == 0) result.startNewSubPath(0.0f, y);
+                else        result.lineTo(static_cast<float>(x), y);
             }
             juce::Path fill = result;
             fill.lineTo(W, yForDb(0.0f, H, kDbRange));
