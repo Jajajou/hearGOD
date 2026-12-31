@@ -129,6 +129,11 @@ Nếu còn muốn: dùng Vision có sẵn trong macOS (`VNDetectFaceRectanglesRe
   4. Sửa lỗi hiển thị UTF-8 (`·`, `°`, `—`) và ẩn slot `INVALID` trên radar loa `HRIRPanel`.
   5. Sửa `readDeviceChannelLayout`: BlackHole 16ch báo nhãn `1..16` trên `ScopeInput` khiến 7 kênh surround/height bị thành `?` (`INVALID`) và bỏ phát; tự bỏ qua nhãn `1..N` giả và đọc đúng layout Atmos 9.1.6 từ `ScopeOutput`.
 
+### 13. Gain cho chế độ Stereo EQ (đã xong — theo #8)
+
+- **Vấn đề (đọc mã):** thanh Master Gain chỉ tác động lên lõi binaural. Ở chế độ Stereo EQ nó không làm gì, nên đổi chế độ là nhạc to vọt lên.
+- **Đã xong:** `HearGodAudioProcessor` nhân cùng mức Gain trong nhánh stereo, trước EQ và limiter. Có test: đúng -20 dB, 0 dB giữ nguyên tín hiệu, +6 dB không vượt 0 dBFS.
+
 ## Đang mở
 
 1. Nghe kiểm chứng `Xruns` (#7 Bước 2) và đo `check.sh cpu` / `check.sh shot` trên bản app mới khi bạn rảnh (hoặc tự chạy `scripts/install_app.sh` nếu muốn cập nhật `/Applications/hearGOD.app`).

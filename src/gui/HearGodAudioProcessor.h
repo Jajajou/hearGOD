@@ -38,6 +38,7 @@ public:
     void setMasterGainDb(float db) {
         std::lock_guard<std::mutex> lock(controlMutex_);
         config_.masterGainDb = db;
+        stereoGain_.store(juce::Decibels::decibelsToGain(db), std::memory_order_relaxed);
         if (currentEngine_) currentEngine_->setMasterGainDb(db);
     }
     void setStereoEqMode(bool stereo) {
@@ -128,6 +129,7 @@ private:
     std::atomic<uint64_t>     callbackSeq_{0};
 
     std::atomic<bool> stereoEqMode_{false};
+    std::atomic<float> stereoGain_{1.0f};  // master gain for stereo EQ mode; the engine has its own
     std::atomic<bool> swapLR_{false};
     std::atomic<bool> manualLoopbackBlocked_{false};
     std::atomic<bool> deviceLoopbackBlocked_{false};

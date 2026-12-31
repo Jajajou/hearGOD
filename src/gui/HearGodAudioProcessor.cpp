@@ -12,6 +12,7 @@ HearGodAudioProcessor::HearGodAudioProcessor(AudioConfig cfg)
     , rtEngine_(currentEngine_.get())
     , rtEQ_(currentEQ_.get())
     , stereoEqMode_(config_.stereoEqMode)
+    , stereoGain_(juce::Decibels::decibelsToGain(config_.masterGainDb))
     , swapLR_(config_.swapLR)
     , aliveFlag_(std::make_shared<std::atomic<bool>>(true))
     , limiter_(48000.0)
@@ -245,9 +246,10 @@ void HearGodAudioProcessor::audioDeviceIOCallbackWithContext(
         if (stereoEq) {
             const float* inL = (ch > 0) ? chunkInPtrs_[0] : nullptr;
             const float* inR = (ch > 1) ? chunkInPtrs_[1] : nullptr;
+            const float gain = stereoGain_.load(std::memory_order_relaxed);
             for (int f = 0; f < chunkFrames; ++f) {
-                out[2 * f]     = inL ? inL[f] : 0.0f;
-                out[2 * f + 1] = inR ? inR[f] : 0.0f;
+                out[2 * f]     = inL ? inL[f] * gain : 0.0f;
+                out[2 * f + 1] = inR ? inR[f] * gain : 0.0f;
             }
         } else if (eng) {
             eng->processFrames(chunkInPtrs_.data(), out, ch, chunkFrames);
