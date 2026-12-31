@@ -375,6 +375,44 @@ TEST(EarSafetyLimiter, ProcessorSanitizesNaNAndLimitsGainSpikes)
         ASSERT_FALSE(isNonFiniteBits(s));
 }
 
+TEST(EarSafetyLimiter, MasterGainWorksInStereoEqModeAndStaysBelowZeroDbfs)
+{
+    AudioConfig cfg;
+    cfg.bufferFrames = BUFFER_FRAMES;
+    cfg.masterGainDb = -20.0f;
+    cfg.stereoEqMode = true;
+    HearGodAudioProcessor proc(cfg);
+
+    std::array<float, BUFFER_FRAMES> inL{}, inR{}, outL{}, outR{};
+    inL.fill(0.8f);
+    inR.fill(-0.4f);
+    const float* inPtrs[2] = { inL.data(), inR.data() };
+    float* outPtrs[2]      = { outL.data(), outR.data() };
+    auto run = [&] {
+        proc.audioDeviceIOCallbackWithContext(
+            inPtrs, 2, outPtrs, 2, BUFFER_FRAMES, juce::AudioIODeviceCallbackContext{});
+    };
+
+    run();  // the gain from the config counts before anyone moves the slider
+    EXPECT_NEAR(outL[BUFFER_FRAMES - 1], 0.08f, 1e-4f);
+    EXPECT_NEAR(outR[BUFFER_FRAMES - 1], -0.04f, 1e-4f);
+
+    proc.setMasterGainDb(0.0f);
+    run();
+    EXPECT_FLOAT_EQ(outL[BUFFER_FRAMES - 1], 0.8f);
+    EXPECT_FLOAT_EQ(outR[BUFFER_FRAMES - 1], -0.4f);
+
+    proc.setMasterGainDb(6.0f);  // top of the slider: the limiter must hold
+    run();
+    for (int f = 0; f < BUFFER_FRAMES; ++f) {
+        ASSERT_FALSE(isNonFiniteBits(outL[f]));
+        ASSERT_FALSE(isNonFiniteBits(outR[f]));
+        EXPECT_LE(std::abs(outL[f]), 1.0f);
+        EXPECT_LE(std::abs(outR[f]), 1.0f);
+    }
+    EXPECT_GT(outL[BUFFER_FRAMES - 1], 0.8f);
+}
+
 // ---------------------------------------------------------------------------
 // 4. Loopback device guard
 // ---------------------------------------------------------------------------
