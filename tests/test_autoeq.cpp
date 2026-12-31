@@ -292,3 +292,100 @@ TEST(AutoEQOptimizer, TamesHighTrebleCouplerNotchesWithoutExtremePreamp)
     const double lowMidRms = computeAlignedRmsErrorDb(rawFR, target, eq, opts.sampleRate, 20.0f, 5000.0f);
     EXPECT_LT(lowMidRms, 0.5);
 }
+
+TEST(AutoEQOptimizer, HighShelfDoesNotBypassHighTrebleCapAndBassHasNoMicroRipples)
+{
+    // Simulate a 711 IEM FR with a +8.8 dB 3 kHz ear-gain and -5.5 dB coupler rolloff at 10-13 kHz
+    // matched against a Diamond-like target (+9 dB @ 3 kHz, +6 dB @ 10 kHz, +3 dB @ 12.5 kHz).
+    FRCurve rawFR;
+    FRCurve target;
+    for (float f : makeLogGrid(20.0f, 20000.0f, 200)) {
+        const float bass = 5.0f / (1.0f + std::pow(f / 110.0f, 2.0f));
+        const float pinna = 8.8f * std::exp(-0.5f * std::pow(std::log2(f / 3000.0f) / 0.55f, 2.0f));
+        const float dip711 = -11.5f * std::exp(-0.5f * std::pow(std::log2(f / 11000.0f) / 0.35f, 2.0f));
+        rawFR.emplace_back(f, 75.0f + bass + pinna + dip711);
+
+        const float tgtBass = 7.2f / (1.0f + std::pow(f / 100.0f, 2.0f));
+        const float tgtPinna = 9.0f * std::exp(-0.5f * std::pow(std::log2(f / 3200.0f) / 0.65f, 2.0f));
+        const float tgtAir = 5.5f * std::exp(-0.5f * std::pow(std::log2(f / 8500.0f) / 0.70f, 2.0f));
+        target.emplace_back(f, tgtBass + tgtPinna + tgtAir);
+    }
+
+    AutoEQOptions opts;
+    opts.maxFilters = 10;
+    opts.sampleRate = 48000.0f;
+    opts.measurementRig = "IEC60318-4";
+    const PEQPreset eq = optimizePEQ(rawFR, target, opts);
+
+    ASSERT_FALSE(eq.filters.empty());
+
+    // Compute midband EQ gain (300..3000 Hz) so we measure relative net boost above 8 kHz
+    double midSum = 0.0;
+    int midCnt = 0;
+    for (float f : makeLogGrid(300.0f, 3000.0f, 32)) {
+        midSum += presetMagnitudeDb(eq, f, opts.sampleRate);
+        ++midCnt;
+    }
+    const double midDb = midSum / midCnt;
+
+    for (float f : makeLogGrid(10500.0f, 16000.0f, 32)) {
+        const double netHighBoost = presetMagnitudeDb(eq, f, opts.sampleRate) - midDb;
+        EXPECT_LE(netHighBoost, 5.6)
+            << "Net high-treble boost bypassed cap at " << f << " Hz";
+    }
+
+    // No tiny high-Q sub-bass ripples (< 0.35 dB or Q > 2.8 below 200 Hz)
+    for (const auto& flt : eq.filters) {
+        EXPECT_GE(std::abs(flt.gainDb), 0.30f) << "Wasted micro-filter at " << flt.freqHz << " Hz";
+        EXPECT_LE(flt.Q, 3.85f) << "Overly sharp ringing Q at " << flt.freqHz << " Hz";
+        if (flt.freqHz < 200.0f && flt.type == FilterType::PEAK) {
+            EXPECT_LE(flt.Q, 2.8f) << "Overly narrow bass Q at " << flt.freqHz << " Hz";
+        }
+    }
+}
+
+TEST(AutoEQOptimizer, PreservesPresenceAirBoostAroundNineToTenKhzWhenHeadphoneDips)
+{
+    // Planar-like curve (HE400se-style): -4.5 dB dip around 9.5-10 kHz vs +6 dB target.
+    // PEQdB-style treble handling should keep 8-10 kHz airy (> +4.5 dB) instead of choking at +3 dB.
+    FRCurve rawFR;
+    FRCurve target;
+    for (float f : makeLogGrid(20.0f, 20000.0f, 200)) {
+        const float rawDip10k = -4.5f * std::exp(-0.5f * std::pow(std::log2(f / 10000.0f) / 0.45f, 2.0f));
+        rawFR.emplace_back(f, rawDip10k);
+
+        const float tgtAir = 6.0f * std::exp(-0.5f * std::pow(std::log2(f / 9000.0f) / 0.80f, 2.0f));
+        target.emplace_back(f, tgtAir);
+    }
+
+    AutoEQOptions opts;
+    opts.maxFilters = 10;
+    opts.sampleRate = 48000.0f;
+    const PEQPreset eq = optimizePEQ(rawFR, target, opts);
+    ASSERT_FALSE(eq.filters.empty());
+
+    double midSum = 0.0;
+    for (float f : makeLogGrid(300.0f, 3000.0f, 32))
+        midSum += presetMagnitudeDb(eq, f, opts.sampleRate);
+    const double midDb = midSum / 32.0;
+
+    const double boostAt9k5 = presetMagnitudeDb(eq, 9500.0f, opts.sampleRate) - midDb;
+    EXPECT_GT(boostAt9k5, 4.5);
+}
+
+TEST(AutoEQOptimizer, ParseFRTextHandlesCommaSpaceHeadersLikeJM1Csv)
+{
+    const char* sample =
+        "* Freq(Hz), SPL(dB)\n"
+        "20.000000, 4.538\n"
+        "1000.000000, 1.623\n"
+        "3000.000000, 9.815\n"
+        "16000.000000, -2.864\n";
+    const auto pts = parseFRText(sample);
+    ASSERT_EQ(pts.size(), 4u);
+    EXPECT_NEAR(pts[0].first, 20.0f, 1e-3f);
+    EXPECT_NEAR(pts[0].second, 4.538f, 1e-3f);
+    EXPECT_NEAR(pts[2].first, 3000.0f, 1e-3f);
+    EXPECT_NEAR(pts[2].second, 9.815f, 1e-3f);
+    EXPECT_NEAR(pts[3].second, -2.864f, 1e-3f);
+}

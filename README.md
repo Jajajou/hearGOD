@@ -22,6 +22,8 @@ BlackHole 16ch → hearGOD → IEM output
 - 7.1.4 channel layout (FL FR FC LFE BL BR SL SR TFL TFR TBL TBR)
 - SOFA HRIR support — plug any public dataset
 - Parametric EQ via Equalizer APO / AutoEQ presets
+- DFE switch per SOFA file: removes the tone that is common to all directions. Leave it off for sets that are already diffuse-field equalized (SADIE II D1, ARI `dtf_*`)
+- Master gain works in both modes, binaural and stereo EQ
 - 4th-order Butterworth LPF for LFE bypass @ 120 Hz
 - 256-frame buffer (5.33 ms latency @ 48 kHz)
 - NUOLS convolution — uniform CPU load, no scheduling spikes

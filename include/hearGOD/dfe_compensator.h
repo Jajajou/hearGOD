@@ -1,8 +1,14 @@
 #pragma once
 #include "hearGOD/types.h"
+#include <string_view>
 #include <vector>
 
 namespace hearGOD {
+
+// Default GUI DFE toggle for a SOFA file based on its filename:
+// already diffuse-field equalized datasets (SADIE II D1, ARI dtf_*) default OFF;
+// unequalized HRIR datasets (e.g. FABIAN, 3D3A) default ON.
+bool defaultDfeEnabledForSofa(std::string_view pathOrFilename) noexcept;
 
 // Diffuse-Field Equalization compensator.
 //
@@ -23,9 +29,10 @@ class DFECompensator {
 public:
     // hrirs: flat list of all HRIR vectors (L and R of every measurement).
     // irLength: length of each IR in samples.
-    // fftSize: FFT size for spectral work (must be >= 2*irLength, power of 2).
+    // fftSize: FFT size for spectral work (0 = auto >= 2*window, power of 2).
+    // sampleRate: sample rate in Hz (used for direct-window and frequency regularization).
     void compute(const std::vector<std::vector<float>>& hrirs, int irLength,
-                 int fftSize = 0);
+                 int fftSize = 0, int sampleRate = 48000);
 
     // Convolve a single HRIR with the pre-computed inverse filter.
     // Returns compensated HRIR of same length as input (truncated to irLength).

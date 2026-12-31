@@ -47,6 +47,21 @@ ChannelLayoutInfo mapCoreAudioLabels(const uint32_t* labels, int count) noexcept
         return info; // default Atmos 9.1.6 fallback, fromDevice = false
 
     const int n = std::min(count, MAX_CHANNELS);
+
+    // Virtual loopback drivers (e.g. BlackHole 16ch) report sequential 1..N channel numbers
+    // on ScopeInput when the real speaker layout is only configured on ScopeOutput.
+    if (n > 6) {
+        bool isSequential = true;
+        for (int i = 0; i < n; ++i) {
+            if (labels[i] != static_cast<uint32_t>(i + 1)) {
+                isSequential = false;
+                break;
+            }
+        }
+        if (isSequential)
+            return info;
+    }
+
     ChannelMap mapped;
     mapped.fill(Channel::INVALID);
 
@@ -213,7 +228,8 @@ AudioDeviceID findInputDeviceByName(const std::string& deviceName)
 
 } // namespace
 
-ChannelLayoutInfo readDeviceChannelLayout(uint32_t audioDeviceID)
+ChannelLayoutInfo readDeviceChannelLayoutForScope(uint32_t audioDeviceID,
+                                                   AudioObjectPropertyScope scope)
 {
     ChannelLayoutInfo fallback;
     if (audioDeviceID == kAudioObjectUnknown)
@@ -221,7 +237,7 @@ ChannelLayoutInfo readDeviceChannelLayout(uint32_t audioDeviceID)
 
     AudioObjectPropertyAddress addr {
         kAudioDevicePropertyPreferredChannelLayout,
-        kAudioDevicePropertyScopeInput,
+        scope,
         kAudioObjectPropertyElementMain
     };
     UInt32 size = 0;
@@ -237,6 +253,23 @@ ChannelLayoutInfo readDeviceChannelLayout(uint32_t audioDeviceID)
 
     const auto* layout = reinterpret_cast<const AudioChannelLayout*>(buf.data());
     return extractFromAudioChannelLayout(layout, size);
+}
+
+ChannelLayoutInfo readDeviceChannelLayout(uint32_t audioDeviceID)
+{
+    ChannelLayoutInfo inInfo = readDeviceChannelLayoutForScope(
+        audioDeviceID, kAudioDevicePropertyScopeInput);
+    if (inInfo.fromDevice)
+        return inInfo;
+
+    // Loopback virtual devices (e.g. BlackHole 16ch) expose the OS Atmos speaker layout
+    // on ScopeOutput while ScopeInput holds unmapped 1..N channel numbers.
+    ChannelLayoutInfo outInfo = readDeviceChannelLayoutForScope(
+        audioDeviceID, kAudioDevicePropertyScopeOutput);
+    if (outInfo.fromDevice)
+        return outInfo;
+
+    return inInfo;
 }
 
 ChannelLayoutInfo readInputChannelLayout(const std::string& deviceName)

@@ -23,6 +23,7 @@
 #include "hearGOD/types.h"
 #include <atomic>
 #include <cstdint>
+#include <map>
 #include <memory>
 
 namespace hearGOD {
@@ -154,8 +155,11 @@ private:
     juce::String  lastHeadTrackText_;
     int           activeInputChannels_ = MAX_CHANNELS;
     juce::String  lastSofaPath_;
+    std::map<std::string, bool> dfeBySofa_;
+    bool          currentSofaDfe_ = true;
     juce::String  lastEqPath_;
     juce::String  lastRawFRPath_;
+    juce::String  lastRawFRRig_;
     juce::String  lastTargetPath_;
 
     // Persistent GUI state
@@ -194,6 +198,7 @@ private:
     void refreshInputChannelLayout();
     void handleSampleRateChanged(double newSampleRate);
     double activeSampleRate() const noexcept;
+    bool resolveDfeForSofa(const juce::String& path) const;
     void loadSOFA(const juce::File& f);
     void loadEQ(const juce::File& f);
     void addEQProfile(const juce::File& f);

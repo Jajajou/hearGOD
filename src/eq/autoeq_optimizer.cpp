@@ -51,12 +51,30 @@ void evalFilterOnGrid(const PEQFilter& f, float sr, const std::vector<float>& gr
 }
 
 double weightedMse(const std::vector<float>& base, const std::vector<float>& cand,
-                   const std::vector<float>& desired, const std::vector<float>& weights)
+                   const std::vector<float>& desired, const std::vector<float>& weights,
+                   const std::vector<float>& grid, bool tameHighTreble, float maxHighBoostDb)
 {
     double sum = 0.0;
+    double midSum = 0.0;
+    int midCnt = 0;
     for (size_t i = 0; i < desired.size(); ++i) {
-        const double err = static_cast<double>(base[i] + cand[i] - desired[i]);
+        const float net = base[i] + cand[i];
+        const double err = static_cast<double>(net - desired[i]);
         sum += static_cast<double>(weights[i]) * err * err;
+        if (grid[i] >= 300.0f && grid[i] <= 3000.0f) {
+            midSum += static_cast<double>(net);
+            ++midCnt;
+        }
+    }
+    if (tameHighTreble) {
+        const float midMean = (midCnt > 0) ? static_cast<float>(midSum / midCnt) : 0.0f;
+        for (size_t i = 0; i < desired.size(); ++i) {
+            if (grid[i] >= 10200.0f) {
+                const float excess = (base[i] + cand[i]) - midMean - maxHighBoostDb;
+                if (excess > 0.0f)
+                    sum += 250.0 * static_cast<double>(excess) * static_cast<double>(excess);
+            }
+        }
     }
     return sum;
 }
@@ -70,23 +88,26 @@ struct FilterBounds {
     bool  tameHighTreble;
     float maxHighBoostDb;
     float maxHighQ;
+    bool  is5128Rig;
 };
 
-float smoothingSigmaOct(float freqHz) noexcept
+float smoothingSigmaOct(float freqHz, bool is5128Rig) noexcept
 {
     if (freqHz <= 2000.0f) return 0.04f;
-    if (freqHz <= 6000.0f) {
+    if (freqHz <= 8000.0f) {
         const float t = (std::log2(freqHz) - std::log2(2000.0f))
-                      / (std::log2(6000.0f) - std::log2(2000.0f));
-        return 0.04f + t * (0.10f - 0.04f);
+                      / (std::log2(8000.0f) - std::log2(2000.0f));
+        return 0.04f + t * (0.11f - 0.04f);
     }
+    const float maxSigma = is5128Rig ? 0.16f : 0.24f;
     const float t = std::clamp(
-        (std::log2(freqHz) - std::log2(6000.0f)) / (std::log2(16000.0f) - std::log2(6000.0f)),
+        (std::log2(freqHz) - std::log2(8000.0f)) / (std::log2(16000.0f) - std::log2(8000.0f)),
         0.0f, 1.0f);
-    return 0.10f + t * (0.22f - 0.10f);
+    return 0.11f + t * (maxSigma - 0.11f);
 }
 
-std::vector<float> smoothOnLogGrid(const std::vector<float>& vals, const std::vector<float>& grid)
+std::vector<float> smoothOnLogGrid(const std::vector<float>& vals, const std::vector<float>& grid,
+                                   bool is5128Rig)
 {
     const size_t n = vals.size();
     std::vector<float> logF(n);
@@ -95,7 +116,7 @@ std::vector<float> smoothOnLogGrid(const std::vector<float>& vals, const std::ve
 
     std::vector<float> out(n);
     for (size_t i = 0; i < n; ++i) {
-        const float sigma = smoothingSigmaOct(grid[i]);
+        const float sigma = smoothingSigmaOct(grid[i], is5128Rig);
         const float invTwoSigSq = 0.5f / (sigma * sigma);
         double wSum = 0.0;
         double vSum = 0.0;
@@ -114,17 +135,17 @@ std::vector<float> smoothOnLogGrid(const std::vector<float>& vals, const std::ve
 float perceptualWeight(float freqHz, float minFreq, float maxFreq, bool tameHighTreble) noexcept
 {
     if (freqHz < minFreq || freqHz > maxFreq) return 0.10f;
-    if (!tameHighTreble || freqHz <= 6000.0f) return 1.0f;
-    if (freqHz <= 8000.0f) {
-        const float t = (freqHz - 6000.0f) / 2000.0f;
-        return 1.0f - t * (1.0f - 0.45f);
-    }
+    if (!tameHighTreble || freqHz <= 7000.0f) return 1.0f;
     if (freqHz <= 10000.0f) {
-        const float t = (freqHz - 8000.0f) / 2000.0f;
-        return 0.45f - t * (0.45f - 0.14f);
+        const float t = (freqHz - 7000.0f) / 3000.0f;
+        return 1.0f - t * (1.0f - 0.42f);
     }
-    const float t = std::clamp((freqHz - 10000.0f) / 6000.0f, 0.0f, 1.0f);
-    return 0.14f - t * (0.14f - 0.03f);
+    if (freqHz <= 12500.0f) {
+        const float t = (freqHz - 10000.0f) / 2500.0f;
+        return 0.42f - t * (0.42f - 0.14f);
+    }
+    const float t = std::clamp((freqHz - 12500.0f) / 3500.0f, 0.0f, 1.0f);
+    return 0.14f - t * (0.14f - 0.04f);
 }
 
 void optimizeSingleFilter(PEQFilter& f,
@@ -139,21 +160,28 @@ void optimizeSingleFilter(PEQFilter& f,
 {
     std::vector<float> trialResp(grid.size());
     evalFilterOnGrid(f, sr, grid, bestResp);
-    bestLoss = weightedMse(baseResp, bestResp, desired, weights);
+    bestLoss = weightedMse(baseResp, bestResp, desired, weights,
+                           grid, bounds.tameHighTreble, bounds.maxHighBoostDb);
 
     auto tryCandidate = [&](float fc, float gain, float q) {
         fc = std::clamp(fc, bounds.minFreq, bounds.maxFreq);
         float effMaxPosGain = bounds.maxGainDb;
         float effMaxQ       = bounds.maxQ;
-        if (bounds.tameHighTreble && fc > 8000.0f) {
-            effMaxPosGain = std::min(effMaxPosGain, bounds.maxHighBoostDb);
+        if (f.type == FilterType::PEAK && fc < 250.0f) {
+            effMaxQ = std::min(effMaxQ, (fc < 80.0f) ? 1.6f : 2.6f);
+        }
+        if (bounds.tameHighTreble && fc > 8500.0f) {
+            effMaxPosGain = std::min(effMaxPosGain, 4.5f);
             effMaxQ       = std::min(effMaxQ, bounds.maxHighQ);
+        } else if (bounds.tameHighTreble && fc > 6000.0f) {
+            effMaxQ       = std::min(effMaxQ, std::max(bounds.maxHighQ, 2.8f));
         }
         gain = std::clamp(gain, -bounds.maxGainDb, effMaxPosGain);
         q    = std::clamp(q, bounds.minQ, effMaxQ);
         PEQFilter cand{ f.type, fc, gain, q };
         evalFilterOnGrid(cand, sr, grid, trialResp);
-        const double loss = weightedMse(baseResp, trialResp, desired, weights);
+        const double loss = weightedMse(baseResp, trialResp, desired, weights,
+                                        grid, bounds.tameHighTreble, bounds.maxHighBoostDb);
         if (loss < bestLoss) {
             bestLoss = loss;
             f = cand;
@@ -266,6 +294,35 @@ float presetMagnitudeDb(const PEQPreset& preset, float freqHz, float sr) noexcep
     return db;
 }
 
+FRCurve parseFRText(std::string_view text)
+{
+    FRCurve points;
+    size_t start = 0;
+    while (start < text.size()) {
+        size_t end = text.find('\n', start);
+        if (end == std::string_view::npos) end = text.size();
+        std::string line(text.substr(start, end - start));
+        start = end + 1;
+
+        size_t a = line.find_first_not_of(" \t\r\n");
+        if (a == std::string::npos) continue;
+        size_t b = line.find_last_not_of(" \t\r\n");
+        line = line.substr(a, b - a + 1);
+        if (line.empty() || line[0] == '#' || line[0] == '*') continue;
+        if (line[0] >= 'A' && line[0] <= 'z') continue;
+
+        for (char& ch : line) {
+            if (ch == ',') ch = ' ';
+        }
+        std::istringstream ss(line);
+        float freq = 0.0f;
+        float db = 0.0f;
+        if ((ss >> freq >> db) && freq > 0.0f)
+            points.emplace_back(freq, db);
+    }
+    return points;
+}
+
 PEQPreset optimizePEQ(const FRCurve& rawFR, const FRCurve& target,
                       const AutoEQOptions& opts)
 {
@@ -285,6 +342,11 @@ PEQPreset optimizePEQ(const FRCurve& rawFR, const FRCurve& target,
 
     const auto grid = buildLogGrid(20.0f, evalMaxF, kEvalGridSize);
 
+    const bool is5128 = (opts.measurementRig.find("5128") != std::string::npos);
+    const float maxHighBoost = is5128
+        ? std::max(opts.maxHighBoostDb, 5.5f)
+        : std::max(0.5f, opts.maxHighBoostDb);
+
     const FilterBounds bounds{
         minFreq,
         maxFreq,
@@ -292,8 +354,9 @@ PEQPreset optimizePEQ(const FRCurve& rawFR, const FRCurve& target,
         maxQ,
         maxGain,
         opts.tameHighTreble,
-        std::max(0.5f, opts.maxHighBoostDb),
-        std::max(minQ, opts.maxHighQ)
+        maxHighBoost,
+        std::max(minQ, opts.maxHighQ),
+        is5128
     };
 
     std::vector<float> desired(kEvalGridSize);
@@ -308,7 +371,7 @@ PEQPreset optimizePEQ(const FRCurve& rawFR, const FRCurve& target,
     }
 
     if (opts.smoothCurves)
-        desired = smoothOnLogGrid(desired, grid);
+        desired = smoothOnLogGrid(desired, grid, is5128);
 
     double midSum = 0.0;
     int midCount  = 0;
@@ -326,7 +389,7 @@ PEQPreset optimizePEQ(const FRCurve& rawFR, const FRCurve& target,
         (midCount > 0) ? (midSum / midCount) : (allSum / kEvalGridSize));
     for (int i = 0; i < kEvalGridSize; ++i) {
         desired[static_cast<size_t>(i)] -= offset;
-        if (opts.tameHighTreble && grid[static_cast<size_t>(i)] > 7500.0f) {
+        if (opts.tameHighTreble && grid[static_cast<size_t>(i)] > 10500.0f) {
             const float maxPos = bounds.maxHighBoostDb;
             if (desired[static_cast<size_t>(i)] > maxPos)
                 desired[static_cast<size_t>(i)] = maxPos;
@@ -373,6 +436,17 @@ PEQPreset optimizePEQ(const FRCurve& rawFR, const FRCurve& target,
             const float f = grid[static_cast<size_t>(i)];
             const float r = desired[static_cast<size_t>(i)] - totalResp[static_cast<size_t>(i)];
             residual[static_cast<size_t>(i)] = r;
+            if (f > 6000.0f) {
+                bool tooClose = false;
+                for (const auto& existing : filters) {
+                    if (existing.type == FilterType::PEAK &&
+                        std::abs(std::log2(f / existing.freqHz)) < 0.20f) {
+                        tooClose = true;
+                        break;
+                    }
+                }
+                if (tooClose) continue;
+            }
             const float score = weights[static_cast<size_t>(i)] * std::abs(r);
             if (f >= minFreq && f <= maxFreq && score > bestWeightedErr) {
                 bestWeightedErr = score;
@@ -382,10 +456,12 @@ PEQPreset optimizePEQ(const FRCurve& rawFR, const FRCurve& target,
         if (bestWeightedErr < 0.04f) break;
 
         const float candFreq = std::clamp(grid[bestIdx], minFreq, maxFreq);
-        const float candMaxPosGain = (opts.tameHighTreble && candFreq > 8000.0f)
-            ? std::min(maxGain, bounds.maxHighBoostDb) : maxGain;
-        const float candMaxQ = (opts.tameHighTreble && candFreq > 8000.0f)
+        const float candMaxPosGain = (opts.tameHighTreble && candFreq > 8500.0f)
+            ? std::min(maxGain, 4.5f) : maxGain;
+        float candMaxQ = (opts.tameHighTreble && candFreq > 8500.0f)
             ? std::min(maxQ, bounds.maxHighQ) : maxQ;
+        if (candFreq < 250.0f)
+            candMaxQ = std::min(candMaxQ, (candFreq < 80.0f) ? 1.6f : 2.6f);
         const float initQ = estimatePeakQ(residual, grid, bestIdx, minQ, candMaxQ);
         PEQFilter bestCand{
             FilterType::PEAK,
@@ -409,7 +485,7 @@ PEQPreset optimizePEQ(const FRCurve& rawFR, const FRCurve& target,
                 }
             }
             if (bandCnt == 0) return;
-            const float shelfMaxPos = (opts.tameHighTreble && initFc > 8000.0f)
+            const float shelfMaxPos = (opts.tameHighTreble && initFc > 10500.0f)
                 ? std::min(maxGain, bounds.maxHighBoostDb) : maxGain;
             const float initG = std::clamp(static_cast<float>(bandSum / bandCnt),
                                            -maxGain, shelfMaxPos);
@@ -430,9 +506,14 @@ PEQPreset optimizePEQ(const FRCurve& rawFR, const FRCurve& target,
             }
         };
 
-        if (opts.maxFilters >= 3 && step == 0)
+        auto hasFilterType = [&](FilterType t) {
+            return std::any_of(filters.begin(), filters.end(),
+                               [t](const PEQFilter& x) { return x.type == t; });
+        };
+
+        if (opts.maxFilters >= 3 && step < 3 && !hasFilterType(FilterType::LOWSHELF))
             tryShelf(FilterType::LOWSHELF, 105.0f, minFreq, 180.0f);
-        else if (opts.maxFilters >= 3 && step == 1)
+        if (opts.maxFilters >= 3 && step >= 1 && step < 4 && !hasFilterType(FilterType::HIGHSHELF))
             tryShelf(FilterType::HIGHSHELF, 7500.0f, 5000.0f, maxFreq);
 
         filters.push_back(bestCand);
@@ -447,7 +528,21 @@ PEQPreset optimizePEQ(const FRCurve& rawFR, const FRCurve& target,
     if (!filters.empty())
         runCoordinateSweeps(6);
 
-    // Prune negligible filters & sort by frequency
+    // Prune negligible micro-filters (keep at least one if non-empty), then re-refine
+    const float pruneThresh = std::max(0.05f, opts.minFilterGainDb);
+    bool prunedAny = false;
+    for (size_t i = filters.size(); i-- > 0;) {
+        if (filters.size() > 1 && std::abs(filters[i].gainDb) < pruneThresh) {
+            filters.erase(filters.begin() + static_cast<std::ptrdiff_t>(i));
+            filterResps.erase(filterResps.begin() + static_cast<std::ptrdiff_t>(i));
+            prunedAny = true;
+        }
+    }
+    if (prunedAny && !filters.empty()) {
+        rebuildTotal();
+        runCoordinateSweeps(2);
+    }
+
     PEQPreset preset;
     for (const auto& f : filters) {
         if (std::abs(f.gainDb) >= 0.05f)

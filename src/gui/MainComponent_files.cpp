@@ -43,12 +43,24 @@ void MainComponent::handleSampleRateChanged(double newSampleRate)
     }
 }
 
+bool MainComponent::resolveDfeForSofa(const juce::String& path) const
+{
+    const auto it = dfeBySofa_.find(path.toStdString());
+    if (it != dfeBySofa_.end())
+        return it->second;
+    return defaultDfeEnabledForSofa(path.toStdString());
+}
+
 void MainComponent::loadSOFA(const juce::File& f)
 {
     const juce::String path     = f.getFullPathName();
     const juce::String fileName = f.getFileName();
     const AudioConfig  cfg      = processor_.config();
     const int sr                = static_cast<int>(activeSampleRate());
+    const bool useDfe           = resolveDfeForSofa(path);
+    currentSofaDfe_             = useDfe;
+    lastSofaPath_               = path;
+    hrirPanel_.setDfeEnabled(useDfe);
 
     const uint64_t gen = sofaLoadGen_->fetch_add(1, std::memory_order_relaxed) + 1;
     auto genPtr = sofaLoadGen_;
@@ -59,7 +71,7 @@ void MainComponent::loadSOFA(const juce::File& f)
     hrirPanel_.showLoading(fileName);
     statusBar_.setText("Loading SOFA...", juce::dontSendNotification);
 
-    std::thread([path, fileName, cfg, sr, chMap, activeInCh, gen, genPtr, safeThis]() {
+    std::thread([path, fileName, cfg, sr, useDfe, chMap, activeInCh, gen, genPtr, safeThis]() {
         if (genPtr->load(std::memory_order_relaxed) != gen) return;
 
         auto sofaNew = std::make_shared<SOFALoader>();
@@ -93,11 +105,10 @@ void MainComponent::loadSOFA(const juce::File& f)
             engine->loadHRIR(info.channel, hrir->left.data(), hrir->right.data(), hrir->irLength);
         }
 
-        auto allHrirs = sofaNew->getAllHRIRs();
-        const int measurements = static_cast<int>(allHrirs.size() / 2);
-        {
+        if (useDfe) {
+            auto allHrirs = sofaNew->getAllHRIRs();
             DFECompensator dfe;
-            dfe.compute(allHrirs, sofaNew->irLength());
+            dfe.compute(allHrirs, sofaNew->irLength(), 0, sr);
             if (genPtr->load(std::memory_order_relaxed) != gen) return;
             if (dfe.isReady()) {
                 for (const auto& info : SPEAKER_TABLE) {
@@ -110,6 +121,8 @@ void MainComponent::loadSOFA(const juce::File& f)
                 }
             }
         }
+        const int measurements = sofaNew->isLoaded()
+            ? static_cast<int>(sofaNew->getAllHRIRs().size() / 2) : 0;
 
         int loaded = 0;
         for (int slot = 0; slot < activeInCh && slot < MAX_CHANNELS; ++slot) {
@@ -121,7 +134,7 @@ void MainComponent::loadSOFA(const juce::File& f)
         if (genPtr->load(std::memory_order_relaxed) != gen) return;
 
         juce::MessageManager::callAsync(
-            [safeThis, gen, genPtr, path, fileName, sr, loaded, measurements,
+            [safeThis, gen, genPtr, path, fileName, sr, useDfe, loaded, measurements,
              sofaNew = std::move(sofaNew), engine = std::move(engine)]() mutable {
                 if (!safeThis || genPtr->load(std::memory_order_relaxed) != gen) return;
 
@@ -136,20 +149,22 @@ void MainComponent::loadSOFA(const juce::File& f)
                     safeThis->headTracker_, *safeThis->sofa_, engine);
                 safeThis->processor_.setEngine(std::move(engine));
 
+                safeThis->hrirPanel_.setDfeEnabled(useDfe);
                 safeThis->hrirPanel_.showSOFAInfo(path, measurements,
                                                  safeThis->sofa_->irLength(), sr);
                 safeThis->hrirPanel_.setChannelLayout(latestMap, safeThis->activeInputChannels_);
                 safeThis->multiMeter_.setChannelLayout(
                     latestMap, safeThis->stereoEqMode_ ? 2 : safeThis->activeInputChannels_);
                 safeThis->statusBar_.setText(
-                    "SOFA loaded: " + fileName + "  (" + juce::String(loaded) + " channels)",
+                    "SOFA loaded: " + fileName + "  (" + juce::String(loaded) + " channels, DFE "
+                    + (useDfe ? "ON" : "OFF") + ")",
                     juce::dontSendNotification);
                 safeThis->lastSofaPath_ = path;
                 safeThis->logPanel_.log("SOFA loaded: " + fileName);
                 safeThis->logPanel_.log(
                     "  IR length: " + juce::String(safeThis->sofa_->irLength()) +
                     " taps  |  " + juce::String(loaded) + " channels  |  " +
-                    juce::String(measurements) + " positions");
+                    juce::String(measurements) + " positions  |  DFE " + (useDfe ? "ON" : "OFF"));
             });
     }).detach();
 }
@@ -319,6 +334,10 @@ void MainComponent::calculateAutoEQ()
 
     AutoEQOptions opts;
     opts.sampleRate = static_cast<float>(activeSampleRate());
+    if (lastRawFRRig_.isNotEmpty())
+        opts.measurementRig = lastRawFRRig_.toStdString();
+    else if (lastRawFRPath_.containsIgnoreCase("5128"))
+        opts.measurementRig = "Bruel & Kjaer 5128";
     const PEQPreset preset = optimizePEQ(currentRawFR_, currentTarget_, opts);
     if (preset.filters.empty()) {
         eqStatusLabel_.setText("Curves already match (0 filters)", juce::dontSendNotification);
@@ -364,25 +383,7 @@ void MainComponent::calculateAutoEQ()
 
 std::vector<std::pair<float, float>> MainComponent::parseFRFile(const juce::File& f)
 {
-    juce::StringArray lines;
-    f.readLines(lines);
-
-    std::vector<std::pair<float, float>> points;
-    for (const auto& line : lines) {
-        const auto trimmed = line.trim();
-        if (trimmed.isEmpty() || trimmed.startsWith("#")) continue;
-        // Skip header lines that start with letters (e.g. "Frequency,SPL")
-        if (trimmed[0] >= 'A' && trimmed[0] <= 'z') continue;
-        const auto parts = juce::StringArray::fromTokens(
-            trimmed.replaceCharacter(',', ' '), " \t", "");
-        if (parts.size() >= 2) {
-            const float freq = parts[0].getFloatValue();
-            const float db   = parts[1].getFloatValue();
-            if (freq > 0.0f)
-                points.emplace_back(freq, db);
-        }
-    }
-    return points;
+    return parseFRText(f.loadFileAsString().toStdString());
 }
 
 void MainComponent::loadRawFR(const juce::File& f)
@@ -393,6 +394,8 @@ void MainComponent::loadRawFR(const juce::File& f)
         return;
     }
     lastRawFRPath_ = f.getFullPathName();
+    lastRawFRRig_  = f.getFullPathName().containsIgnoreCase("5128")
+        ? juce::String("Bruel & Kjaer 5128") : juce::String();
     currentRawFR_  = pts;
     eqGraph_.setRawFR(std::move(pts));
     logPanel_.log("Raw FR loaded: " + f.getFileName());
